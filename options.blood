@@ -141,6 +141,9 @@ priv fn panel(dir:str) -> Panel needs { Gtk,std.mem.Arena,std.sys.Fs } {
     Gtk.spinDigits(refreshRate,2)
     Gtk.setSpin(refreshRate,setting(p,"interval",1000).to_f64()/1000.0)
     addInput(mut p,"interval","Update Interval","In seconds",refreshRate,2)
+    addGroup(mut p,"Window")
+    option(mut p,"titlebar","Title Bar",["Follow the desktop","Drawn by the desktop","Buttons inside the window"],0)
+    if p.inputs.lookup("titlebar") is .Some(input) { Gtk.rowText(input.w,translated("Applies where the desktop offers one")) }
     addGroup(mut p,"Units")
     let choices:Vec<str> = ["Bytes, base 1024 (MiB)","Bytes, base 1000 (MB)","Bits, base 1024 (Mibit)","Bits, base 1000 (Mbit)"]
     option(mut p,"mem","Memory",choices,0)

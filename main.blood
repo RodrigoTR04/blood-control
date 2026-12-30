@@ -29,7 +29,7 @@ priv fn snapshot(s: Sample) needs { std.sys.Stdio } {
 
 priv fn style() needs { Gtk } {
     let css = Gtk.css()
-    Gtk.load(css,c".side { background-color: var(--sidebar-bg-color); color: var(--sidebar-fg-color); box-shadow: inset -1px 0 var(--sidebar-shade-color); } .side row { padding: 8px; margin: 1px 6px; border-radius: 9px; } .tile-title { font-size: 1.05em; } .page { padding: 6px 18px 18px 18px; } .sheet { padding: 6px 18px 24px 18px; } .fact-key { font-size: 0.85em; opacity: 0.75; } .fact-value { font-size: 1.15em; font-weight: bold; font-feature-settings: 'tnum'; } .fact-detail { font-size: 0.88em; } .fact-name { font-size: 0.92em; } .trace-solid { border-left: 3px solid currentColor; padding-left: 8px; } .trace-dash { border-left: 3px dashed currentColor; padding-left: 8px; } .tone-3584e4 .trace-solid, .tone-3584e4 .trace-dash { border-color: #3584e4; } .tone-62a0ea .trace-solid, .tone-62a0ea .trace-dash { border-color: #62a0ea; } .tone-26a269 .trace-solid, .tone-26a269 .trace-dash { border-color: #26a269; } .tone-c061cb .trace-solid, .tone-c061cb .trace-dash { border-color: #c061cb; } .tone-e6614b .trace-solid, .tone-e6614b .trace-dash { border-color: #e6614b; } .listing { padding: 12px; font-size: 0.85em; } .menu-box { padding: 6px; } .menu-item { font-weight: normal; padding: 4px 10px; min-height: 20px; } .menu-heading { font-size: 0.85em; font-weight: bold; opacity: 0.6; margin: 6px 10px 2px 10px; } .menu-box checkbutton { padding: 2px 6px; } .menu-box separator { margin: 4px 0; } .shortcut { opacity: 0.55; font-size: 0.9em; } .keycap { font-size: 0.85em; padding: 2px 8px; border-radius: 6px; background-color: alpha(currentColor,0.08); box-shadow: inset 0 -1px alpha(currentColor,0.15); } .tabs button { padding-left: 12px; padding-right: 12px; } .table-frame columnview { background: none; } .table-frame columnview > listview > row > cell { padding: 0; } .cell { padding: 6px 10px; font-feature-settings: 'tnum'; } .expander { min-width: 20px; min-height: 20px; padding: 0; margin: 0; } .theme { min-width: 40px; min-height: 40px; padding: 0; border-radius: 9999px; box-shadow: inset 0 0 0 1px alpha(currentColor,0.25); } .theme:checked { box-shadow: inset 0 0 0 3px var(--accent-bg-color); } .theme.follow { background: linear-gradient(to bottom right,#ffffff 49.99%,#202020 50.01%); } .theme.light { background: #ffffff; } .theme.dark { background: #202020; }",-1)
+    Gtk.load(css,c".side { background-color: var(--sidebar-bg-color); color: var(--sidebar-fg-color); box-shadow: inset -1px 0 var(--sidebar-shade-color); } .side row { padding: 8px; margin: 1px 6px; border-radius: 9px; } .tile-title { font-size: 1.05em; } .page { padding: 6px 18px 18px 18px; } .sheet { padding: 6px 18px 24px 18px; } .fact-key { font-size: 0.85em; opacity: 0.75; } .fact-value { font-size: 1.15em; font-weight: bold; font-feature-settings: 'tnum'; } .fact-detail { font-size: 0.88em; } .fact-name { font-size: 0.92em; } .trace-solid { border-left: 3px solid currentColor; padding-left: 8px; } .trace-dash { border-left: 3px dashed currentColor; padding-left: 8px; } .tone-3584e4 .trace-solid, .tone-3584e4 .trace-dash { border-color: #3584e4; } .tone-62a0ea .trace-solid, .tone-62a0ea .trace-dash { border-color: #62a0ea; } .tone-26a269 .trace-solid, .tone-26a269 .trace-dash { border-color: #26a269; } .tone-c061cb .trace-solid, .tone-c061cb .trace-dash { border-color: #c061cb; } .tone-e6614b .trace-solid, .tone-e6614b .trace-dash { border-color: #e6614b; } .listing { padding: 12px; font-size: 0.85em; } .menu-box { padding: 6px; } .menu-item { font-weight: normal; padding: 4px 10px; min-height: 20px; } .menu-heading { font-size: 0.85em; font-weight: bold; opacity: 0.6; margin: 6px 10px 2px 10px; } .menu-box checkbutton { padding: 2px 6px; } .menu-box separator { margin: 4px 0; } .shortcut { opacity: 0.55; font-size: 0.9em; } .keycap { font-size: 0.85em; padding: 2px 8px; border-radius: 6px; background-color: alpha(currentColor,0.08); box-shadow: inset 0 -1px alpha(currentColor,0.15); } window.native-frame { box-shadow: none; border-radius: 0; outline: none; padding: 0; --window-radius: 0px; transition: none; } .tabs button { padding-left: 12px; padding-right: 12px; } .table-frame columnview { background: none; } .table-frame columnview > listview > row > cell { padding: 0; } .cell { padding: 6px 10px; font-feature-settings: 'tnum'; } .expander { min-width: 20px; min-height: 20px; padding: 0; margin: 0; } .theme { min-width: 40px; min-height: 40px; padding: 0; border-radius: 9999px; box-shadow: inset 0 0 0 1px alpha(currentColor,0.25); } .theme:checked { box-shadow: inset 0 0 0 3px var(--accent-bg-color); } .theme.follow { background: linear-gradient(to bottom right,#ffffff 49.99%,#202020 50.01%); } .theme.light { background: #ffffff; } .theme.dark { background: #202020; }",-1)
     Gtk.install(Gtk.display(),css,600)
     Gtk.release(css)
 }
@@ -194,12 +194,19 @@ priv fn desktop(mut s:Sample,proc:u64,nv:u64) needs { Nv,std.Unsafe,std.tasks.Ta
     let ejecting = EjectDialog {}
     let compact = false
     let small = false
+    let around = surroundings()
     let force = true
     paintDevices(mut p,s,panel)
     // The sample taken at startup fills the first frame.
     s.options = options(panel)
     updateTasks(mut tasksView,s)
     updateServices(mut svcView,units,s)
+    // Settle who decorates before the window appears. Switching afterwards
+    // would flash, and the added title bar would shrink the remembered size.
+    let firstBar = titleBar(preference(panel,"titlebar"),around)
+    Gtk.realize(win)
+    applyTitleBar(win,firstBar)
+    placeButtons(p.sideBar,bar,places(firstPage == 0 && Gtk.active(sidebar) != 0,false,firstBar))
     Gtk.present(win)
     let _ = Gtk.focus(if firstPage == 0 { p.list } else { tabs[choice(tabs)] })
     if panel.saved.len()==0 && dir!="" { Gtk.dialogShow(onboarding.win,win) }
@@ -274,13 +281,17 @@ priv fn desktop(mut s:Sample,proc:u64,nv:u64) needs { Nv,std.Unsafe,std.tasks.Ta
                 let now = std.sys.Clock.now()/1000000
                 let narrow = Gtk.atBreakpoint(win) != 0
                 let tiny = narrow && Gtk.width(win) < 780
-                let state = "$page $compact $narrow $tiny ${Gtk.active(sidebar)} ${Gtk.active(deviceInfo)} ${choice(menu.themes)}"
+                let state = "$page $compact $narrow $tiny ${preference(panel,"titlebar")} ${Gtk.active(sidebar)} ${Gtk.active(deviceInfo)} ${choice(menu.themes)}"
                 let changed = state != previous
                 if changed {
                     let schemes:Vec<i32> = [0,1,4]
                     Gtk.theme(Gtk.manager(),schemes[choice(menu.themes)])
                     visible(body,!compact)
-                    visible(p.sidebar,compact || (page == 0 && Gtk.active(sidebar) != 0 && !tiny))
+                    let sideShown = compact || (page == 0 && Gtk.active(sidebar) != 0 && !tiny)
+                    visible(p.sidebar,sideShown)
+                    let frame = titleBar(preference(panel,"titlebar"),around)
+                    applyTitleBar(win,frame)
+                    placeButtons(p.sideBar,bar,places(sideShown,compact,frame))
                     visible(p.infoBox,Gtk.active(deviceInfo) != 0 && !narrow)
                     visible(p.detail,page == 0)
                     visible(tasksView.pane,page == 1)
@@ -295,7 +306,6 @@ priv fn desktop(mut s:Sample,proc:u64,nv:u64) needs { Nv,std.Unsafe,std.tasks.Ta
                     for w in [tasksView.top,svcView.top] { Gtk.orient(w,if narrow { 1 } else { 0 }) }
                     Gtk.size(win,if compact { 290 } else { 640 },420)
                     if compact { Gtk.set(p.edit,0) }
-                    Gtk.endButtons(p.sideBar,if compact { 1 } else { 0 })
                     Gtk.expand(p.sidebar,if compact { 1 } else { 0 })
                     if compact != small {
                         Gtk.resize(win,if compact { 300 } else { width.to_i32() },if compact { 640 } else { height.to_i32() })

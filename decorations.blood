@@ -1,0 +1,114 @@
+namespace control
+
+// Who draws the title bar. libadwaita windows always bring their own buttons,
+// which ignores desktops whose window manager draws them. Asking the display
+// server for its title bar brings back the user's theme, buttons and actions.
+@derive(Copy)
+priv enum TitleBar { Desktop, Window }
+
+// GTK gives an ordinary window its own title bar when it is created on a
+// display that will not draw one. On Wayland that follows what the compositor
+// prefers, so the answer covers more than whether it could.
+priv fn desktopOffers() -> bool needs { Gtk } {
+    let probe = Gtk.plainWindow()
+    Gtk.realize(probe)
+    let own = Gtk.hasStyle(probe,c"csd") != 0 || Gtk.hasStyle(probe,c"solid-csd") != 0
+    Gtk.destroy(probe)
+    !own
+}
+
+// On X11 every window manager can decorate, but GNOME and its relatives expect
+// applications to place the buttons inside the window.
+priv fn prefersInside(desktop:str) -> bool {
+    if desktop == "" { return true }
+    for name in desktop.split(":") {
+        if name == "GNOME" || name == "GNOME-Classic" || name == "Unity" || name == "Pantheon" || name == "COSMIC" { return true }
+    }
+    false
+}
+
+priv struct Surroundings {
+    display:str
+    offered:bool
+    desktop:str
+    csd:str
+}
+
+// Preference: 0 follows the desktop, 1 asks for its title bar, 2 keeps the
+// buttons in the window. A title bar the desktop does not offer is never
+// chosen, because the window would be left without any buttons. GTK_CSD, GTK's
+// own switch, stands in for the preference while that follows the desktop.
+priv fn titleBar(preference:u64,at:Surroundings) -> TitleBar {
+    if preference == 2 || !at.offered { return .Window }
+    if preference == 1 || at.csd == "0" { return .Desktop }
+    if at.csd == "1" { return .Window }
+    if at.display == "GdkWaylandDisplay" || (at.display == "GdkX11Display" && !prefersInside(at.desktop)) { .Desktop } else { .Window }
+}
+
+priv fn surroundings() -> Surroundings needs { Gtk,std.sys.Env } {
+    let display = Gtk.typeName(Gtk.display()).to_str() ?? ""
+    Surroundings { offered:display == "GdkX11Display" || desktopOffers(),display:move display,desktop:std.sys.Env.var("XDG_CURRENT_DESKTOP") ?? "",csd:std.sys.Env.var("GTK_CSD") ?? "" }
+}
+
+priv fn applyTitleBar(win:u64,choice:TitleBar) needs { Gtk } {
+    let surface = Gtk.surface(win)
+    if surface == 0 { return }
+    let native = choice is .Desktop
+    Gtk.decorate(surface,if native { 1 } else { 0 })
+    // The desktop also supplies the frame, so drop the window's own shadow
+    // and rounded corners.
+    if native { Gtk.style(win,c"native-frame") } else { Gtk.unstyle(win,c"native-frame") }
+}
+
+// Which header bars show the window's buttons. The desktop's layout may put
+// some on the left, and only the bar at that edge may show them.
+@derive(Copy)
+priv struct Places { sideStart:bool, sideEnd:bool, mainStart:bool, mainEnd:bool }
+
+priv fn places(sideShown:bool,compact:bool,choice:TitleBar) -> Places {
+    let own = choice is .Window
+    Places { sideStart:own && sideShown,sideEnd:own && compact,mainStart:own && !sideShown,mainEnd:own && !compact }
+}
+
+priv fn placeButtons(side:u64,main:u64,p:Places) needs { Gtk } {
+    Gtk.startButtons(side,if p.sideStart { 1 } else { 0 })
+    Gtk.endButtons(side,if p.sideEnd { 1 } else { 0 })
+    Gtk.startButtons(main,if p.mainStart { 1 } else { 0 })
+    Gtk.endButtons(main,if p.mainEnd { 1 } else { 0 })
+}
+
+priv fn inside(preference:u64,display:str,offered:bool,desktop:str,csd:str) -> bool {
+    titleBar(preference,Surroundings { display:display.clone(),offered:offered,desktop:desktop.clone(),csd:csd.clone() }) is .Window
+}
+
+test "the desktop's title bar is used wherever it is offered" {
+    assert !inside(0,"GdkWaylandDisplay",true,"KDE","")
+    assert inside(0,"GdkWaylandDisplay",false,"GNOME","")
+    for name in ["KDE","XFCE","X-Cinnamon","MATE"] { assert !inside(0,"GdkX11Display",true,name,"") }
+    for name in ["GNOME","ubuntu:GNOME","GNOME:Extra","GNOME-Classic:GNOME","Unity","Pantheon","COSMIC","Budgie:GNOME",""] { assert inside(0,"GdkX11Display",true,name,"") }
+    assert inside(0,"GdkBroadwayDisplay",true,"KDE","")
+}
+
+test "overrides apply but never remove every button" {
+    assert inside(2,"GdkWaylandDisplay",true,"KDE","")
+    assert !inside(1,"GdkX11Display",true,"GNOME","")
+    assert inside(1,"GdkWaylandDisplay",false,"GNOME","")
+    assert !inside(0,"GdkX11Display",true,"GNOME","0")
+    assert inside(0,"GdkX11Display",true,"XFCE","1") && inside(0,"GdkWaylandDisplay",true,"KDE","1")
+    assert !inside(1,"GdkWaylandDisplay",true,"KDE","1")
+}
+
+test "each edge shows its buttons on exactly one header bar" {
+    for compact in [false,true] {
+        for shown in [false,true] {
+            // The summary view consists of nothing but the sidebar.
+            if compact && !shown { continue }
+            let p = places(shown,compact,.Window)
+            assert p.sideStart != p.mainStart && p.sideEnd != p.mainEnd
+            assert !p.sideStart || shown
+            if compact { assert p.sideStart && p.sideEnd }
+            let none = places(shown,compact,.Desktop)
+            assert !none.sideStart && !none.sideEnd && !none.mainStart && !none.mainEnd
+        }
+    }
+}
