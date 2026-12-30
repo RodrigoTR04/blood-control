@@ -31,7 +31,7 @@ while [ $# -gt 0 ]; do
 done
 [ -n "$output" ] || die "--output needs a directory"
 
-for command in git tar blood clang make msgfmt pkg-config curl sha256sum objdump; do
+for command in git tar blood clang make msgfmt pkg-config curl sha256sum objdump unzip; do
 	command -v "$command" >/dev/null 2>&1 || die "$command is not installed"
 done
 
@@ -65,7 +65,7 @@ cd "$source"
 # One version, everywhere it is shown.
 version=$(sed -n 's/^ *version: "\(.*\)"$/\1/p' package.blood)
 case $version in ''|*[!0-9A-Za-z.+-]*) die "no usable version in package.blood" ;; esac
-grep -q "aboutVersion(d,c\"$version\")" shortcuts.blood || die "the About dialog does not show version $version"
+grep -q "^priv fn version() -> str { \"$version\" }$" dialogs.blood || die "the About dialog does not show version $version"
 grep -q "^version: '$version'$" packaging/snap.yaml || die "packaging/snap.yaml does not say version $version"
 tag=$(git -C "$root" tag --points-at HEAD | grep -Fx "v$version" || true)
 [ -n "$tag" ] || echo "note: this commit is not tagged v$version" >&2
@@ -122,10 +122,10 @@ step "Trying it out"
 chmod 755 "$work/$name"
 APPIMAGE_EXTRACT_AND_RUN=1 timeout 60 "$work/$name" --snapshot >"$work/snapshot" 2>"$work/log" || { cat "$work/log" >&2; die "the AppImage does not run"; }
 grep -q '^CPU ' "$work/snapshot" || die "the AppImage reports no CPU"
-glibc=$(objdump -T "$work/AppDir/usr/bin/blood-control" | grep -o 'GLIBC_[0-9.]*' | sort -Vu | tail -1)
+glibc=$(objdump -T "$work/AppDir/usr/libexec/blood-control/blood-control" "$work/AppDir/usr/lib/blood-control/libwgpu_native.so" | grep -o 'GLIBC_[0-9.]*' | sort -Vu | tail -1)
 
 (cd "$work" && sha256sum "$name" >"$name.sha256")
 mv "$work/$name" "$work/$name.sha256" "$output/"
 step "Done"
 echo "$output/$name"
-echo "Needs GTK 4, libadwaita and glibc ${glibc#GLIBC_} or newer on the user's system."
+echo "Needs a Vulkan driver and glibc ${glibc#GLIBC_} or newer on the user's system."

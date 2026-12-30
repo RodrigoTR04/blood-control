@@ -116,8 +116,7 @@ priv struct Sample {
     options:Options = Options {}
     engines:Map<str,Engines> = Map.new()
     traffic:Map<u64,u64> = Map.new()
-    pendingRates:Map<u64,u64> = Map.new()
-    partial:str = ""
+    ticks:u64 = 0
     trafficStamp:u64 = 0
     counters: Map<str,u64> = Map.new()
     taskCounts: Map<str,u64> = Map.new()
@@ -140,8 +139,10 @@ priv fn rate(mut s: Sample, key: str, x: u64) -> u64 {
     delta(mut s,key,x)*1000/std.num.max(s.elapsed,1)
 }
 
+// Keeps one sample more than a graph has points. It is the one that is leaving
+// at the left edge while the graph slides.
 priv fn history(mut h: Vec<u64>, x: u64, count:u64) {
-    if h.len() >= count { h = h.slice(h.len()-count+1,h.len()) }
+    if h.len() > count { h = h.slice(h.len()-count,h.len()) }
     h.push(x)
 }
 
@@ -350,6 +351,6 @@ priv fn processor(mut s: Sample) needs { std.sys.Fs } {
     let temp = (channels.lookup("Temperature") ?? [0])[0]
     let limits:Map<str,u64> = Map.new()
     limits.insert("Clock speed",top)
-    record(mut s,Meter { limits:move limits,channels:move channels,kernel:kernel.slice(0,i),extra:if s.options.kernel { "Kernel" } else { "" }, auxiliaryTitle:"Temperature", key:"cpu",title:"CPU",model:model.clone(),subtitle:model.clone(),label:withTemp("${s.cpu}%",temp),color:"#3584e4",stats:stats.clone(),cores:move cores },s.cpu,kernelTotal)
+    record(mut s,Meter { limits:move limits,channels:move channels,kernel:kernel.slice(0,i),extra:if s.options.kernel { "Kernel" } else { "" }, auxiliaryTitle:"Temperature", key:"cpu",title:"CPU",model:model.clone(),subtitle:model.clone(),label:withTemp("${s.cpu}%",temp),color:"#1c71d8",stats:stats.clone(),cores:move cores },s.cpu,kernelTotal)
 }
 test "tick totals exclude guest" { assert cpuTicks(words("cpu 1 2 3 4 5 6 7 8 9"))[0] == 36 }

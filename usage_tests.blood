@@ -91,7 +91,8 @@ test "reports rank consumers and name the culprit of each spike" {
 }
 
 test "the log round-trips through files and exports, and old days are dropped" {
-    provide { std.sys.Host,std.os.Libc,Journal } {
+    let zone = Zone {}
+    provide { std.sys.Host,std.os.Libc,Calendar.Here(move zone) } {
         let root = "/tmp/blood-control-test-${std.sys.Clock.wall().ns}"
         let dir = "$root/usage"
         let now:u64 = 1798600000
@@ -205,14 +206,18 @@ test "virtual volumes and networks are not counted twice" {
 }
 
 test "failed exports keep the existing file, and one window holds the lock" {
-    provide { std.sys.Host,std.os.Libc,Journal } {
+    let zone = Zone {}
+    provide { std.sys.Host,std.os.Libc,Calendar.Here(move zone) } {
         let root = "/tmp/blood-control-test-${std.sys.Clock.wall().ns}-lock"
         let dir = "$root/usage"
-        let first = lockUsage(dir)
-        assert first != 0 && lockUsage(dir) == 0
-        assert Journal.close(first) == 0
-        let second = lockUsage(dir)
-        assert second != 0 && Journal.close(second) == 0
+        if move lockUsage(dir) is .Some(first) {
+            if move lockUsage(dir) is .Some(other) {
+                std.sys.Fs.close_quiet(move other)
+                assert false
+            }
+            std.sys.Fs.close_quiet(move first)
+        } else { assert false }
+        if move lockUsage(dir) is .Some(second) { std.sys.Fs.close_quiet(move second) } else { assert false }
         assert appendRecords(dir,[sampleRecord(1000000000,"system","system",1,1)])
         std.sys.write_text("$root/out.csv","precious")?
         std.sys.Fs.make_dir_all("$root/out.csv.part")?
@@ -222,6 +227,62 @@ test "failed exports keep the existing file, and one window holds the lock" {
         assert !(std.sys.Fs.exists("$root/new.csv.part")?)
         assert exportUsage(dir,1500000000,2000000000,"$root/none.json",true) == .Some(0)
         assert std.sys.Fs.read_text("$root/none.json")? == "[\n]\n"
+        std.os.remove_all(root)?
+    }
+}
+
+test "deleting the log needs no sample and answers" {
+    let zone = Zone {}
+    provide { std.sys.Host,std.os.Libc,Calendar.Here(move zone) } {
+        let root = "/tmp/blood-control-test-${std.sys.Clock.wall().ns}-wipe"
+        let dir = "$root/usage"
+        assert appendRecords(dir,[sampleRecord(1000000000,"system","system",1,1)])
+        let notes:std.sync.Channel<Note> = std.sync.Channel.new(4)
+        let replies:std.sync.Channel<NoteReply> = std.sync.Channel.new(8)
+        let _ = notes.try_send(Note { wipe:true })
+        // A recording in progress starts over and does not write what it had.
+        let _ = notes.try_send(Note { on:true,now:1000000000,elapsed:1000,every:30 })
+        let _ = notes.try_send(Note { wipe:true })
+        std.sync.Channel.close(notes)
+        recorder(dir,notes,replies)
+        assert usageFiles(dir).len() == 0
+        let answers:u64 = 0
+        while replies.try_recv() is .Ok(x) { if x.wiped is .Some(all) { if all { answers += 1 } } }
+        assert answers == 2
+        std.sync.Channel.release(move notes)
+        std.sync.Channel.release(move replies)
+        std.os.remove_all(root)?
+    }
+}
+
+test "deletions reach other windows and admit what they cannot do" {
+    let zone = Zone {}
+    provide { std.sys.Host,std.os.Libc,Calendar.Here(move zone) } {
+        let root = "/tmp/blood-control-test-${std.sys.Clock.wall().ns}-other"
+        let dir = "$root/usage"
+        assert deleteUsage(dir)
+        assert appendRecords(dir,[sampleRecord(1000000000,"system","system",1,1)])
+        let before = changedAt("$dir/$DELETED")
+        assert deleteUsage(dir) && usageFiles(dir).len() == 0
+        assert changedAt("$dir/$DELETED") != before
+        // Something of that name that cannot be removed is still there.
+        std.sys.Fs.make_dir_all("$dir/usage-2026-01-01.csv/full")?
+        assert !deleteUsage(dir)
+        // A file where the directory should be cannot be listed.
+        std.sys.write_text("$root/plain","x")?
+        assert !deleteUsage("$root/plain")
+        std.os.remove_all(root)?
+    }
+}
+
+test "a failed export leaves the temporary file of another one" {
+    let zone = Zone {}
+    provide { std.sys.Host,std.os.Libc,Calendar.Here(move zone) } {
+        let root = "/tmp/blood-control-test-${std.sys.Clock.wall().ns}-part"
+        std.sys.Fs.make_dir_all(root)?
+        std.sys.write_text("$root/out.csv.part","someone else")?
+        assert exportUsage("$root/none",0,1,"$root/out.csv",false) is .None
+        assert std.sys.Fs.read_text("$root/out.csv.part")? == "someone else"
         std.os.remove_all(root)?
     }
 }

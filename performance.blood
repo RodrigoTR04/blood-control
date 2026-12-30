@@ -1,421 +1,255 @@
 namespace control
 
-@derive(Copy)
-priv struct Tile {
-    root:u64
-    pic:u64
-    title:u64
-    subtitle:u64
-    label:u64
+// ---- which devices show, and in which order
+
+priv fn deviceTitle(title:str) -> str needs { Catalog } {
+    let parts = title.split(" · ")
+    let kind = translated(if parts[0] == "Disk" { "Drive" } else { parts[0].clone() })
+    if parts.len() < 2 { return kind }
+    if "${number(parts[1])}" == parts[1] { "$kind ${parts[1]}" } else { "$kind (${parts[1]})" }
 }
 
-// A graph with its name on the left and the top of its scale on the right.
-@derive(Copy)
-priv struct Plot {
-    root:u64
-    name:u64
-    scale:u64
-    pic:u64
+priv fn enabled(d:Desk,m:Meter) -> bool {
+    let kind = if m.category != "" { "Network" } else { meterKind(m) }
+    pref(d,kind) == 1 && (m.category == "" || pref(d,m.category) == 1)
 }
 
-// One entry of a graph menu. It shows on devices of its kind and writes the
-// preference it stands for.
-priv struct GraphChoice {
-    w:u64
-    mark:u64
-    kind:str
-    key:str
-    index:u64
-}
+priv fn shownDevice(d:Desk,m:Meter) -> bool { d.forced.contains(m.key) || (!d.hidden.contains(m.key) && enabled(d,m)) }
 
-priv struct Performance {
-    choices:Vec<GraphChoice>
-    headings:Vec<GraphChoice>
-    popup:Popup
-    menu:Vec<u64>
-    sidebar:u64
-    sideBar:u64
-    expandWindow:u64
-    edit:u64
-    controls:u64
-    actions:Vec<u64>
-    order:Vec<str> = []
-    hidden:Vec<str> = []
-    forced:Vec<str> = []
-    editing:bool = false
-    concealing:bool = true
-    shown:Vec<u64> = []
-    key:str = ""
-    list:u64
-    tiles:Vec<Tile> = []
-    detail:u64
-    title:u64
-    model:u64
-    info:Facts
-    infoBox:u64
-    main:Plot
-    middle:Plot
-    bottom:Plot
-    split:u64
-    disk:u64
-    networkSettings:u64
-    eject:u64
-    copy:u64
-    tone:str = ""
-    current:u64 = 0
-}
-
-priv fn plotBox(parent:u64) -> Plot needs { Gtk,std.mem.Arena } {
-    let root = Gtk.box_new(1,3)
-    Gtk.grow(root,1)
-    let head = Gtk.box_new(0,12)
-    let name = label("","fact-key")
-    Gtk.expand(name,1)
-    Gtk.ellipsis(name,3)
-    let scale = label("","fact-key")
-    Gtk.add(head,name)
-    Gtk.add(head,scale)
-    Gtk.add(root,head)
-    let pic = Gtk.picture()
-    Gtk.fit(pic,0)
-    Gtk.expand(pic,1)
-    Gtk.grow(pic,1)
-    // The picture floats over an empty overlay so that the size of the last
-    // rendering never becomes a minimum size for the window.
-    let area = Gtk.overlay()
-    Gtk.grow(area,1)
-    Gtk.size(area,160,36)
-    Gtk.layer_picture(area,pic)
-    Gtk.add(root,area)
-    Gtk.add(parent,root)
-    Plot { root:root,name:name,scale:scale,pic:pic }
-}
-
-priv fn deviceNames() -> Vec<str> { ["CPU","Memory","Disk","Network","GPU","NPU","Fan","Battery"] }
-
-priv fn performance() -> Performance needs { Gtk,std.mem.Arena } {
-    let sidebar = Gtk.shell()
-    Gtk.style(sidebar,c"side")
-    Gtk.size(sidebar,272,-1)
-    let sideBar = Gtk.bar()
-    Gtk.center(sideBar,Gtk.winTitle(translated("Devices"),c""))
-    let expandWindow = iconButton("view-restore-symbolic","Leave Summary View")
-    Gtk.start(sideBar,expandWindow)
-    let edit = iconToggle("mc-edit-symbolic","Edit Sidebar")
-    Gtk.end(sideBar,edit)
-    Gtk.shellTop(sidebar,sideBar)
-    let list = Gtk.list()
-    Gtk.style(list,c"navigation-sidebar")
-    trackDrag(list)
-    Gtk.shellContent(sidebar,scrolled(list))
-    let controls = Gtk.box_new(0,6)
-    Gtk.style(controls,c"toolbar")
-    Gtk.halign(controls,3)
-    let actions:Vec<u64> = []
-    for pair in [["go-up-symbolic","Move Up"],["go-down-symbolic","Move Down"],["view-conceal-symbolic","Hide"],["mc-list-enable-all-symbolic","Enable All"],["mc-list-disable-all-symbolic","Disable All"],["mc-arrow-circular-top-right-symbolic","Reset to Default"]] {
-        let w = iconButton(pair[0],pair[1])
-        Gtk.add(controls,w)
-        actions.push(w)
+priv fn listDevices(mut d:Desk) {
+    d.shown.clear()
+    for m in d.s.meters { if !d.order.contains(m.key) { d.order.push(m.key.clone()) } }
+    for key in d.order {
+        for i in 0..d.s.meters.len() { if d.s.meters[i].key == key && (d.edit || shownDevice(d,d.s.meters[i])) { d.shown.push(i) } }
     }
-    Gtk.shellBottom(sidebar,controls)
-
-    let detail = Gtk.box_new(1,10)
-    Gtk.expand(detail,1)
-    Gtk.style(detail,c"page")
-    let top = Gtk.box_new(0,6)
-    let title = label("","title-1")
-    let model = label("","title-3")
-    Gtk.expand(model,1)
-    Gtk.align(model,1.0)
-    Gtk.ellipsis(model,3)
-    Gtk.add(top,title)
-    Gtk.add(top,model)
-    let split = iconToggle("view-grid-symbolic","Logical CPUs")
-    let disk = iconButton("mc-info-outline-symbolic","Show SMART Data")
-    let networkSettings = iconButton("mc-external-link-symbolic","Network Settings")
-    let eject = iconButton("media-eject-symbolic","Eject")
-    let copy = iconButton("edit-copy-symbolic","Copy")
-    for w in [split,disk,networkSettings,eject,copy] {
-        Gtk.style(w,c"flat")
-        Gtk.valign(w,3)
-        Gtk.add(top,w)
-    }
-    Gtk.add(detail,top)
-    let content = Gtk.box_new(0,18)
-    let plots = Gtk.box_new(1,10)
-    Gtk.expand(plots,1)
-    let main = plotBox(plots)
-    let middle = plotBox(plots)
-    let bottom = plotBox(plots)
-    Gtk.add(content,plots)
-    let info = facts(false)
-    let infoBox = scrolled(info.root)
-    Gtk.expand(infoBox,0)
-    Gtk.size(infoBox,236,-1)
-    Gtk.add(content,infoBox)
-    Gtk.grow(content,1)
-    Gtk.add(detail,content)
-
-    let popup = context(detail)
-    let sides = Gtk.box_new(0,6)
-    let extra = Gtk.box_new(1,2)
-    let general = Gtk.box_new(1,2)
-    Gtk.add(sides,extra)
-    Gtk.add(sides,general)
-    Gtk.add(popup.menu,sides)
-    let choices:Vec<GraphChoice> = []
-    let headings:Vec<GraphChoice> = []
-    let graphs = ["None","Encode / Decode","Memory Usage","Power Draw","Clock Speeds","Temperature"]
-    graphMenu(extra,mut headings,mut choices,"cpu","cpuMode","Change Top Graph To",["Overall","Logical CPUs","All threads","Stacked"])
-    graphMenu(extra,mut headings,mut choices,"cpu","cpuBottom","Change Bottom Graph To",["None","Temperature","Clock Speed","Power Draw"])
-    graphMenu(extra,mut headings,mut choices,"cpu","kernel","",["Show Kernel Times"])
-    graphMenu(extra,mut headings,mut choices,"ram","swap","",["Show Swap Usage"])
-    graphMenu(extra,mut headings,mut choices,"ram","composition","",["Show Memory Composition"])
-    graphMenu(extra,mut headings,mut choices,"card","middle","Change Middle Graph To",graphs)
-    graphMenu(extra,mut headings,mut choices,"card","bottom","Change Bottom Graph To",graphs)
-    popup.menu = general
-    let menu:Vec<u64> = [menuItem(popup.menu,"Copy","Ctrl+C"),menuItem(popup.menu,"Summary","Ctrl+M"),menuItem(popup.menu,"Preferences","Ctrl+,")]
-    Gtk.add(popup.menu,Gtk.separator(0))
-    let names = deviceNames()
-    for i in 0..names.len() { menu.push(menuItem(popup.menu,names[i],"F${i+1}")) }
-    Performance { choices:move choices,headings:move headings,popup:popup,menu:move menu,sidebar:sidebar,sideBar:sideBar,expandWindow:expandWindow,edit:edit,controls:controls,actions:move actions,list:list,detail:detail,title:title,model:model,info:move info,infoBox:infoBox,main:main,middle:middle,bottom:bottom,split:split,disk:disk,networkSettings:networkSettings,eject:eject,copy:copy }
+    if d.shown.len() == 0 && d.s.meters.len() > 0 { d.shown.push(0) }
 }
 
-priv fn graphMenu(menu:u64,mut headings:Vec<GraphChoice>,mut choices:Vec<GraphChoice>,kind:str,key:str,title:str,names:[str]) needs { Gtk,std.mem.Arena } {
-    if title != "" {
-        let head = label(title,"menu-heading")
-        Gtk.add(menu,head)
-        headings.push(GraphChoice { w:head,mark:0,kind:kind.clone(),key:"",index:0 })
+priv fn devicePlace(d:Desk) -> u64 {
+    for i in 0..d.shown.len() { if d.s.meters[d.shown[i]].key == d.key { return i } }
+    0
+}
+
+priv fn device(d:Desk) -> Option<Meter> {
+    if d.shown.len() == 0 { return .None }
+    let m = d.s.meters[d.shown[devicePlace(d)]].clone()
+    m.options = d.s.options.clone()
+    m.options.ticks = d.s.ticks
+    .Some(m)
+}
+
+// Moves a device to another place among the visible ones.
+priv fn moveDevice(mut d:Desk,from:u64,to:u64) {
+    if from >= d.shown.len() || to >= d.shown.len() || from == to { return }
+    let moved = d.s.meters[d.shown[from]].key.clone()
+    let target = d.s.meters[d.shown[to]].key.clone()
+    let order:Vec<str> = []
+    for k in d.order {
+        if k == moved { continue }
+        if k == target && from > to { order.push(moved.clone()) }
+        order.push(k.clone())
+        if k == target && from < to { order.push(moved.clone()) }
     }
-    for i in 0..names.len() {
-        let w = Gtk.button_new()
-        let row = Gtk.box_new(0,8)
-        let mark = Gtk.image()
-        Gtk.setName(mark,c"object-select-symbolic")
-        Gtk.add(row,mark)
-        Gtk.add(row,label(names[i],""))
-        Gtk.buttonChild(w,row)
-        Gtk.style(w,c"flat")
-        Gtk.style(w,c"menu-item")
-        wire(w)
-        Gtk.add(menu,w)
-        choices.push(GraphChoice { w:w,mark:mark,kind:kind.clone(),key:key.clone(),index:i })
+    d.order = move order
+    d.key = moved.clone()
+}
+
+priv fn switchDevice(mut d:Desk,key:str) {
+    for m in d.s.meters {
+        if m.key != key { continue }
+        let on = !shownDevice(d,m)
+        d.hidden = exceptKey(d.hidden,key)
+        d.forced = exceptKey(d.forced,key)
+        if !on && enabled(d,m) { d.hidden.push(key.clone()) }
+        if on && !enabled(d,m) { d.forced.push(key.clone()) }
+        return
     }
 }
 
-// Shows the entries for the current device and applies the picked one.
-priv fn graphChoices(p:Performance,m:Meter,panel:Panel) needs { Gtk } {
-    for h in p.headings { visible(h.w,m.key.starts_with(h.kind)) }
-    for c in p.choices {
-        visible(c.w,m.key.starts_with(c.kind))
-        if panel.inputs.lookup(c.key) is .Some(input) {
-            let now = preference(panel,c.key)
-            let on = if input.kind == 0 { now == 1 } else { now == c.index }
-            Gtk.opacity(c.mark,if on { 1.0 } else { 0.0 })
-            if pop(c.w) {
-                Gtk.dismiss(p.popup.win)
-                if input.kind == 0 { Gtk.setSwitch(input.w,if on { 0 } else { 1 }) } else { Gtk.comboPick(input.w,c.index.to_u32()) }
+// ---- the list beside the page
+
+priv fn sideList(d:Desk,mut v:ui.View<Msg>,w:f32,k:Look) needs { Catalog } {
+    v.col("list",ui.Box { w:.Fixed(w),h:.Fill }) { mut v =>
+        v.row("head",ui.Box { h:.Fixed(47.0),align:.Center,gap:4.0,pad:ui.Insets.xy(7.0,0.0) }) { mut v =>
+            if d.edit {
+                tool(mut v,"all","show-all",translated("Enable All"),false,k,true,.Do("show-all"))
+                tool(mut v,"none","hide-all",translated("Disable All"),false,k,true,.Do("hide-all"))
+                tool(mut v,"reset","reset",translated("Reset to Default"),false,k,true,.Do("reset-devices"))
+            } else if d.compact { tool(mut v,"leave","restore",translated("Leave Summary View"),false,k,true,.Do("summary")) } else { v.spacer("gap",.Fixed(34.0),.Fixed(1.0)) }
+            v.space()
+            say(mut v,"title",translated("Devices"),14.0,3,k.text)
+            v.space()
+            if !d.compact { tool(mut v,"edit","edit",translated("Edit Sidebar"),d.edit,k,true,.Do("edit")) } else { v.spacer("gap2",.Fixed(34.0),.Fixed(1.0)) }
+        }
+        v.scroll("devices",ui.Box { h:.Fill,gap:2.0,pad:ui.Insets { left:6.0,top:0.0,right:6.0,bottom:6.0,specified:true } }) { mut v =>
+            for i in 0..d.shown.len() {
+                let m = d.s.meters[d.shown[i]]
+                let on = m.key == d.key
+                let live = shownDevice(d,m)
+                let st = v.style(ui.Style { radius:9.0,pad:ui.Insets.xy(8.0,10.0),bg:if on { .Some(ui.Color.over_srgb(k.side,k.text,0.14)) } else { .None },hover_bg:.Some(ui.Color.over_srgb(k.side,k.text,if on { 0.18 } else { 0.08 })) })
+                v.row(m.key,ui.Box { gap:10.0,align:.Center,style:st }) { mut v =>
+                    v.on_click(.Device(i))
+                    v.on_right_click(.Device(i))
+                    if d.edit {
+                        v.col("handle",ui.Box { w:.Fixed(18.0),h:.Fixed(58.0),justify:.Center }) { mut v => icon(mut v,"i","drag",16.0,k) }
+                        v.on_drag(|e| if e.kind is .End { .Some(Msg.Move(i,e.dy)) } else { .None })
+                    }
+                    v.stack("pic",ui.Box { w:.Fixed(80.0),h:.Fixed(58.0),style:v.style(ui.Style { opacity:if live { 1.0 } else { 0.45 } }) }) { mut v => graph(mut v,"graph",80.0,58.0,m,m.graph,m.second,true,0) }
+                    v.col("text",ui.Box { gap:2.0 }) { mut v =>
+                        wide(mut v,"title",if m.key.starts_with("disk-") { m.kind.clone() } else { deviceTitle(m.title) },14.0,0,k.text)
+                        wide(mut v,"subtitle",arrows(m.subtitle),11.5,0,k.dim)
+                        wide(mut v,"load",arrows(m.label),11.5,0,k.dim)
+                    }
+                    if d.edit { toggle(mut v,"on",live,k,.DeviceSwitch(m.key.clone())) }
+                }
             }
         }
+        if d.edit { v.row("order",ui.Box { h:.Fixed(48.0),align:.Center,gap:6.0,justify:.Center }) { mut v =>
+            let at = devicePlace(d)
+            push(mut v,"up","up",translated("Move Up"),false,.Raised,k,at > 0,.Do("device-up"))
+            push(mut v,"down","down",translated("Move Down"),false,.Raised,k,at+1 < d.shown.len(),.Do("device-down"))
+        } }
     }
 }
 
-priv fn tile(list:u64) -> Tile needs { Gtk,std.mem.Arena } {
-    let row = Gtk.box_new(0,10)
-    let pic = Gtk.picture()
-    Gtk.size(pic,80,58)
-    Gtk.valign(pic,3)
-    Gtk.add(row,pic)
-    let text = Gtk.box_new(1,2)
-    Gtk.valign(text,3)
-    Gtk.expand(text,1)
-    let title = label("","tile-title")
-    let subtitle = label("","caption")
-    let val = label("","caption")
-    for w in [title,subtitle,val] {
-        Gtk.ellipsis(w,3)
-        Gtk.add(text,w)
-    }
-    Gtk.add(row,text)
-    Gtk.append(list,row)
-    Tile { root:row,pic:pic,title:title,subtitle:subtitle,label:val }
+priv fn arrows(text:str) -> str needs { Catalog } { text.replace("↓",translated("Receive")).replace("↑",translated("Send")) }
+
+// ---- readings
+
+// The size at which all values of a row fit, so that they look alike.
+priv fn sharedSize(mut v:ui.View<Msg>,row:Vec<Fact>,room:f32,most:f32) -> f32 needs { Catalog } {
+    let widest:f32 = 1.0
+    for f in row { widest = std.num.max(widest,v.measure_text(translated(f.value),type(most,3))) }
+    std.num.max(std.num.min(most,((most*room/widest)*2.0).to_u64().to_f32()/2.0),10.0)
 }
 
-priv fn meterKind(m:Meter) -> str { if m.kind == "Battery" { "Battery" } else { at(m.title.split(" · "),0) } }
-
-priv fn enabled(m:Meter,panel:Panel) -> bool needs { Gtk } {
-    let kind = if m.category != "" { "Network" } else { meterKind(m) }
-    preference(panel,kind) == 1 && (m.category == "" || preference(panel,m.category) == 1)
+// The same in a dialog, as a tile.
+priv fn factTile(mut v:ui.View<Msg>,key:str,f:Fact,size:f32,ink:ui.Color,k:Look) needs { Catalog } {
+    v.col(key,ui.Box { gap:3.0,pad:ui.Insets.xy(14.0,11.0),style:v.style(ui.Style { radius:12.0,bg:.Some(k.card),border_w:1.0,border:.Some(ui.Color.over_srgb(k.card,k.text,0.07)) }) }) { mut v =>
+        wide(mut v,"k",translated(f.key),11.0,0,k.dim)
+        v.text_box("v",translated(f.value),.Fill,.Fixed(24.0),v.style(ui.Style { font:type(size,3),color:.Some(k.text) }))
+    }
 }
 
-priv fn arrange(mut p:Performance,s:Sample,panel:Panel) needs { Gtk } {
-    p.shown.clear()
-    for m in s.meters {
-        if !p.order.contains(m.key) { p.order.push(m.key.clone()) }
-    }
-    for key in p.order {
-        for i in 0..s.meters.len() {
-            let m = s.meters[i]
-            if m.key == key && (p.editing || shownDevice(p,m,panel)) { p.shown.push(i) }
+priv fn factHead(mut v:ui.View<Msg>,f:Fact,size:f32,ink:ui.Color,k:Look) needs { Catalog } {
+    v.row("f${f.key}",ui.Box { gap:8.0,h:.Fixed(41.0) }) { mut v =>
+        if f.mark != "*" {
+            let dashed = f.mark == "-"
+            v.canvas("mark",ui.Size { w:3.0,h:38.0 },|mut c,_time| {
+                c.line(ui.canvas.Pt.new(1.5,0.0),ui.canvas.Pt.new(1.5,38.0),ui.canvas.StrokeStyle { ink:ink,width:3.0,dash_period:if dashed { 6.0 } else { 0.0 },dash_duty:if dashed { 0.5 } else { 1.0 },caps:if dashed { 16u32 } else { 0u32 } })
+            })
+        }
+        v.col("t",ui.Box { gap:1.0 }) { mut v =>
+            wide(mut v,"k",translated(f.key),11.0,0,k.dim)
+            v.text_box("v",translated(f.value),.Fill,.Fixed(23.0),v.style(ui.Style { font:type(size,3),color:.Some(k.text) }))
         }
     }
-    if p.shown.len() == 0 { p.shown.push(0) }
 }
 
-priv fn shownDevice(p:Performance,m:Meter,panel:Panel) -> bool needs { Gtk } {
-    p.forced.contains(m.key) || (!p.hidden.contains(m.key) && enabled(m,panel))
-}
-
-priv fn exceptKey(entries:Vec<str>,key:str) -> Vec<str> {
-    let next:Vec<str> = []
-    for k in entries {
-        if k!="" && k!=key && !next.contains(k) { next.push(k.clone()) }
-    }
-    next
-}
-
-priv fn editDevice(mut p:Performance,s:Sample,panel:Panel) -> bool needs { Gtk,std.mem.Arena } {
-    let editing = Gtk.active(p.edit)!=0
-    visible(p.controls,editing)
-    if editing != p.editing {
-        p.editing = editing
-        return true
-    }
-    if pop(p.actions[3]) {
-        p.hidden.clear()
-        p.forced = [m.key.clone() for m in s.meters if !enabled(m,panel)]
-        return true
-    }
-    if pop(p.actions[4]) {
-        p.forced.clear()
-        p.hidden = [m.key.clone() for m in s.meters]
-        return true
-    }
-    if pop(p.actions[5]) {
-        p.order.clear()
-        p.hidden.clear()
-        p.forced.clear()
-        return true
-    }
-    let pos = selected(p.list)
-    if pos >= p.shown.len() { return false }
-    let src = event(p.list,c"from")
-    let dst = event(p.list,c"to")
-    if editing && src>0 && dst>0 && src!=dst && src<=p.shown.len() && dst<=p.shown.len() {
-        let moved = s.meters[p.shown[src-1]].key.clone()
-        let target = s.meters[p.shown[dst-1]].key.clone()
-        let order:Vec<str> = []
-        for k in p.order {
-            if k==moved { continue }
-            if k==target && src>dst { order.push(moved.clone()) }
-            order.push(k.clone())
-            if k==target && src<dst { order.push(moved.clone()) }
+// Presents facts. Beside the graphs they are narrow, in dialogs they are boxed.
+priv fn showFacts(mut v:ui.View<Msg>,key:str,text:str,boxed:bool,w:f32,ink:ui.Color,k:Look) needs { Catalog } {
+    let list = parseFacts(text)
+    let across:u64 = if boxed { 4 } else { 2 }
+    v.col(key,ui.Box { gap:if boxed { 12.0 } else { 7.0 } }) { mut v =>
+        let i:u64 = 0
+        while i < list.len() {
+            let f = list[i]
+            let start = i
+            if f.mark == "*" || f.mark == "=" || f.mark == "-" {
+                let row:Vec<Fact> = []
+                while i < list.len() && row.len() < across && (list[i].mark == "*" || list[i].mark == "=" || list[i].mark == "-") {
+                    row.push(list[i].clone())
+                    i += 1
+                }
+                let gap:f32 = 10.0
+                let each = (w-gap*(across-1).to_f32())/across.to_f32()
+                let size = if boxed { sharedSize(mut v,row,each-30.0,17.0) } else { sharedSize(mut v,row,each-12.0,16.0) }
+                v.row_at("heads",start,ui.Box { gap:gap }) { mut v =>
+                    for n in 0..across {
+                        if n >= row.len() { v.spacer("none$n",.Fill,.Fixed(1.0)) }
+                        else if boxed { factTile(mut v,"t$n",row[n],size,ink,k) }
+                        else { factHead(mut v,row[n],size,ink,k) }
+                    }
+                }
+                continue
+            }
+            if f.mark == "" {
+                let end = i
+                while end < list.len() && list[end].mark == "" { end += 1 }
+                if boxed { board(mut v,"list$start",k,|mut v| {
+                    for n in start..end { valueLine(mut v,"e$n",n == start,translated(list[n].key).replace(":",""),translated(list[n].value),w*0.55,k) }
+                }) } else {
+                    v.col_at("lines",start,ui.Box { gap:6.0 }) { mut v => for n in start..end { v.row_ix(n,ui.Box { gap:12.0 }) { mut v =>
+                        v.text_box("k",translated(list[n].key),.Fixed(108.0),.Fixed(16.0),v.style(ui.Style { font:type(11.0,0),color:.Some(k.dim) }))
+                        prose(mut v,"v",translated(list[n].value),11.0,k.text)
+                    } } }
+                }
+                i = end
+                continue
+            }
+            v.col_at("other",start,ui.Box { gap:4.0 }) { mut v =>
+                if f.mark == "#" { heading(mut v,"h",translated(f.key),k) }
+                else if f.mark == "%" {
+                    wide(mut v,"n",f.key,12.0,0,k.text)
+                    if f.value != "" { progress(mut v,"b",number(f.value).to_f32()/100.0,if boxed { w } else { 250.0 },k) }
+                    wide(mut v,"t",f.note,11.0,0,k.dim)
+                } else if f.mark == "~" {
+                    v.col("card",ui.Box { pad:ui.Insets.all(12.0),style:v.style(ui.Style { radius:12.0,bg:.Some(k.card),border_w:1.0,border:.Some(k.line) }) }) { mut v =>
+                        v.text_box("t",f.value,.Fill,.Hug,v.style(ui.Style { font:type(11.0,4),color:.Some(k.text) }))
+                    }
+                } else if f.mark == "|" {
+                    let lines = f.value.lines()
+                    v.col("table",ui.Box { gap:4.0,pad:ui.Insets.all(12.0),style:v.style(ui.Style { radius:12.0,bg:.Some(k.card),border_w:1.0,border:.Some(k.line) }) }) { mut v =>
+                        for y in 0..lines.len() { v.row_ix(y,ui.Box { gap:8.0 }) { mut v =>
+                            let cells = lines[y].split("\t")
+                            for x in 0..cells.len() {
+                                let bad = cells[x] == "FAILING" || cells[x] == "Failed in the past"
+                                let st = v.style(ui.Style { font:type(11.0,if y == 0 { 3 } else { 0 }),color:.Some(if bad { k.danger } else { k.text }) })
+                                v.text_box("c$x",cells[x],if x == 0 { .Fill } else { .Fixed(76.0) },.Fixed(16.0),st)
+                            }
+                        } }
+                    }
+                }
+            }
+            i += 1
         }
-        p.order = move order
-        p.key = moved.clone()
-        return true
     }
-    let m = s.meters[p.shown[pos]]
-    let shown = shownDevice(p,m,panel)
-    if shown != p.concealing {
-        p.concealing = shown
-        Gtk.icon(p.actions[2],if shown { c"view-conceal-symbolic" } else { c"view-reveal-symbolic" })
-        Gtk.tip(p.actions[2],translated(if shown { "Hide" } else { "Show" }))
-    }
-    if editing {
-        Gtk.sensitive(p.actions[0],if pos > 0 { 1 } else { 0 })
-        Gtk.sensitive(p.actions[1],if pos+1 < p.shown.len() { 1 } else { 0 })
-    }
-    if pop(p.actions[2]) {
-        p.hidden = exceptKey(p.hidden,m.key)
-        p.forced = exceptKey(p.forced,m.key)
-        if shown && enabled(m,panel) { p.hidden.push(m.key.clone()) }
-        if !shown && !enabled(m,panel) { p.forced.push(m.key.clone()) }
-        return true
-    }
-    let dest = if pop(p.actions[0]) { diff(pos,1) } else if pop(p.actions[1]) { std.num.min(pos+1,p.shown.len()-1) } else { pos }
-    if dest == pos { return false }
-    let a = s.meters[p.shown[pos]].key.clone()
-    let b = s.meters[p.shown[dest]].key.clone()
-    for k in mut p.order {
-        if k == a { k = b.clone() } else if k == b { k = a.clone() }
-    }
-    true
 }
 
-priv fn paintDevices(mut p:Performance,s:Sample,panel:Panel) needs { Gtk,std.mem.Arena } {
-    arrange(mut p,s,panel)
-    while p.tiles.len() > p.shown.len() {
-        Gtk.remove(p.list,Gtk.row(p.list,p.shown.len().to_i32()))
-        let _ = p.tiles.pop() ?? Tile {root:0,pic:0,title:0,subtitle:0,label:0}
-    }
-    let pick:u64 = 0
-    for i in 0..p.shown.len() {
-        if i == p.tiles.len() { p.tiles.push(tile(p.list)) }
-        let t = p.tiles[i]
-        let m = s.meters[p.shown[i]]
-        if m.key == p.key { pick = i }
-        Gtk.opacity(t.root,if shownDevice(p,m,panel) { 1.0 } else { 0.45 })
-        Gtk.text(t.title,if m.key.starts_with("disk-") { cstr(m.kind) } else { cstr(localTitle(m.title)) })
-        Gtk.text(t.subtitle,cstr(m.subtitle))
-        Gtk.text(t.label,cstr(m.label))
-        draw(t.pic,m,false,true,0)
-    }
-    let row = Gtk.row(p.list,pick.to_i32())
-    if Gtk.selected(p.list) != row { Gtk.select(p.list,row) }
-}
+// ---- graphs
 
-priv fn channel(mut m:Meter,name:str) -> bool {
-    let samples = m.channels.lookup(name) ?? []
-    if samples.len() == 0 { return false }
-    m.graph = samples.clone()
-    m.limit = if name == "Temperature" || name == "Encode" { 100 } else { 1 }
-    for v in samples { m.limit = std.num.max(m.limit,v) }
-    let top = m.limits.lookup(name) ?? 0
-    m.limit = std.num.max(m.limit,top)
-    // The companion trace keeps its own scale and is drawn dashed.
-    let companion = match name { "Encode" => "Decode", "Memory" => "Shared", "Clock speed" => "Memory speed", _ => "" }
-    let other = m.channels.lookup(companion) ?? []
-    if companion != "Decode" {
-        let scale = m.limits.lookup(companion) ?? 0
-        for v in other { scale = std.num.max(scale,v) }
-        for v in mut other { v = (v.to_f64()*m.limit.to_f64()/std.num.max(scale,1).to_f64()).to_u64() }
-    }
-    m.extra = if other.len() > 0 { companion.clone() } else { "" }
-    m.second = move other
-    true
-}
-
-priv fn amount(n:u64,one:str,many:str) -> str needs { Gtk,std.mem.Arena } {
-    (Gtk.trn(c"blood-control",cstr(one),cstr(many),n).to_str() ?? many.clone()).replace("{}","$n")
-}
-
-priv fn span(options:Options,interval:u64) -> str needs { Gtk,std.mem.Arena } {
-    let seconds = interval*(options.points-1)/1000+interval/1000
+priv fn span(o:Options,interval:u64) -> str needs { Catalog } {
+    let seconds = interval*(o.points-1)/1000+interval/1000
     if seconds < 60 { return amount(seconds,"{} second","{} seconds") }
     let rest = if seconds%60 == 0 { "" } else { " ${seconds%60} s" }
     "${amount(seconds/60,"{} minute","{} minutes")}$rest"
 }
 
-priv fn rounded125(x:u64) -> u64 {
-    let step:u64 = 1
-    while step*10 <= x { step *= 10 }
-    for k in [1u64,2,5,10] { if step*k >= x { return step*k } }
-    step*10
+// One graph of the page: what to draw, its caption and its scale.
+priv struct Panel {
+    m:Meter
+    title:str
+    scale:str
+    // A fixed height, or 0 to share what is left.
+    height:f32 = 0.0
+    past:bool = false
+    bar:bool = false
 }
 
-priv fn describe(plot:Plot,name:str,scale:str) needs { Gtk,std.mem.Arena } {
-    Gtk.text(plot.name,cstr(name))
-    Gtk.text(plot.scale,cstr(scale))
+priv fn mainPanel(m:Meter,over:str) -> Panel needs { Catalog } {
+    let kind = meterKind(m)
+    let scale = if m.category != "" { "${units(m.limit,m.options.network)}/s" } else if kind == "Fan" { "${m.limit} RPM" } else { "100%" }
+    let title = if m.category != "" { "Throughput over " } else { match kind { "Memory" => "Memory usage over ", "Disk" => "Active time over ", "Fan" => "Fan speed over ", _ => if m.kind == "Battery" { "Percentage over " } else { "Utilization over " } } }
+    let own = m.clone()
+    if m.key == "ram" || m.key.starts_with("card") { own.extra = "" }
+    Panel { m:move own,title:"${translated(title)}$over",scale:move scale }
 }
 
-// Fills one of the lower graphs with whatever the device offers for that slot.
-priv fn additional(m:Meter,slot:u64,plot:Plot,phase:u64,over:str) needs { Gtk,std.mem.Arena } {
-    let aux = Meter {key:"",title:"",model:"",color:m.color.clone(),label:"",subtitle:"",stats:"",options:m.options.clone(),limits:m.limits.clone()}
+// Whatever the device offers for one of the lower graphs.
+priv fn lowerPanel(m:Meter,slot:u64,over:str) -> Option<Panel> needs { Catalog } {
+    let aux = Meter { key:"",title:"",model:"",color:m.color.clone(),label:"",subtitle:"",stats:"",options:m.options.clone(),limits:m.limits.clone() }
     let name = ""
     let past = false
-    let ready = false
-    Gtk.tip(plot.pic,c"")
     if m.key.starts_with("disk-") {
         if slot == 0 {
             name = "Throughput"
@@ -423,8 +257,8 @@ priv fn additional(m:Meter,slot:u64,plot:Plot,phase:u64,over:str) needs { Gtk,st
             aux.second = m.channels.lookup("Write") ?? []
             aux.extra = "Write"
             aux.limit = 1024
-            for v in aux.graph { aux.limit = std.num.max(aux.limit,v) }
-            for v in aux.second { aux.limit = std.num.max(aux.limit,v) }
+            for x in aux.graph { aux.limit = std.num.max(aux.limit,x) }
+            for x in aux.second { aux.limit = std.num.max(aux.limit,x) }
         }
     } else if m.kind == "Battery" {
         if slot == 0 {
@@ -432,15 +266,14 @@ priv fn additional(m:Meter,slot:u64,plot:Plot,phase:u64,over:str) needs { Gtk,st
             aux.graph = m.channels.lookup("Power in") ?? []
             aux.second = m.channels.lookup("Power out") ?? []
             aux.centered = true
-            // Scale to 1, 2 or 5 times a power of ten watts.
             let peak:u64 = 1000
-            for v in aux.graph { peak = std.num.max(peak,v) }
-            for v in aux.second { peak = std.num.max(peak,v) }
+            for x in aux.graph { peak = std.num.max(peak,x) }
+            for x in aux.second { peak = std.num.max(peak,x) }
             aux.limit = rounded125(peak)
-        }
-        else if m.week.len() > 0 {
+        } else if m.week.len() > 0 {
             name = "Battery Charge over past week"
             past = true
+            aux.options.ticks = 0
             aux.graph = m.week.clone()
             aux.options.points = 169
         }
@@ -448,113 +281,148 @@ priv fn additional(m:Meter,slot:u64,plot:Plot,phase:u64,over:str) needs { Gtk,st
         if slot == 0 && m.options.swap && m.stats.contains("Swap total") {
             name = "Swap"
             aux.graph = m.second.clone()
-        } else if slot == 1 && m.options.composition {
-            name = "Memory composition"
-            past = true
-            aux.key = "composition"
+        } else if slot == 1 && m.options.composition && m.composition.len() > 0 {
             aux.composition = m.composition.clone()
+            return .Some(Panel { m:move aux,title:translated("Memory composition"),scale:m.model.clone(),height:36.0,past:true,bar:true })
         }
     } else if m.key == "cpu" {
-        if slot == 0 { name = ["","Temperature","Clock speed","Power"][m.options.cpuBottom].clone() }
+        if slot == 0 { name = ["","Temperature","Clock speed","Power"][std.num.min(m.options.cpuBottom,3)].clone() }
     } else if m.key.starts_with("card") {
-        name = ["","Encode","Memory","Power","Clock speed","Temperature"][if slot == 0 { m.options.middle } else { m.options.bottom }].clone()
+        name = ["","Encode","Memory","Power","Clock speed","Temperature"][std.num.min(if slot == 0 { m.options.middle } else { m.options.bottom },5)].clone()
     } else if m.auxiliary.len() > 0 && slot == 0 {
         name = m.auxiliaryTitle.clone()
         aux.graph = m.auxiliary.clone()
     }
-    if name != "" {
-        ready = aux.graph.len() > 0 || aux.composition.len() > 0
-        if !ready {
-            aux.channels = m.channels.clone()
-            ready = channel(mut aux,name)
-        }
+    if name == "" { return .None }
+    if aux.graph.len() == 0 {
+        aux.channels = m.channels.clone()
+        if !channel(mut aux,name) { return .None }
     }
-    visible(plot.root,ready)
-    if !ready { return }
-    let scale = match name {
-        "Temperature" => "${aux.limit} °C"
-        "Clock speed" => "${aux.limit} MHz"
-        "Memory" => units(aux.limit,m.options.mem)
-        "Power" => "${decimal(aux.limit,1000)} W"
-        "Power balance" => "±${aux.limit/1000} W"
-        "Throughput" => "${units(aux.limit,m.options.disk)}/s"
-        "Memory composition" => m.model.clone()
-        _ => "100%"
-    }
-    if aux.key == "composition" {
-        let tips:Vec<str> = []
-        for i in 0..std.num.min(4,m.composition.len()) {
-            let title = ["In Use:","Modified:","Standby:","Free:"][i]
-            tips.push("${translated(title).to_str() ?? title.clone()}  ${units(m.composition[i],m.options.mem)}")
-        }
-        Gtk.tip(plot.pic,cstr(std.text.join(tips,"\n")))
-    }
-    let grid = m.key == "cpu" && m.options.cpuMode == 1
-    Gtk.grow(plot.root,if aux.key == "composition" || grid { 0 } else { 1 })
-    Gtk.size(Gtk.parent(plot.pic),160,if grid { 130 } else { 36 })
-    let caption = match name {
-        "Swap" => "Swap usage over "
-        "Throughput" => "Throughput over "
-        "Temperature" => "Temperature over "
-        "Clock speed" => "Clock speed over "
-        "Power" => "Power draw over "
-        "Memory" => if aux.extra == "Shared" { "Dedicated and shared memory usage over " } else { "Memory usage over " }
-        "Power balance" => "Power input over "
-        "Encode" => "Video encode/decode utilization over "
-        _ => name.clone()
-    }
-    let text = translated(caption).to_str() ?? caption.clone()
-    describe(plot,if past { text.clone() } else { "$text$over" },scale)
-    draw(plot.pic,aux,false,false,if past { 0 } else { phase })
+    let scale = match name { "Temperature" => "${aux.limit} °C", "Clock speed" => "${aux.limit} MHz", "Memory" => units(aux.limit,m.options.mem), "Power" => "${decimal(aux.limit,1000)} W", "Power balance" => "±${aux.limit/1000} W", "Throughput" => "${units(aux.limit,m.options.disk)}/s", _ => "100%" }
+    let caption = match name { "Swap" => "Swap usage over ", "Throughput" => "Throughput over ", "Temperature" => "Temperature over ", "Clock speed" => "Clock speed over ", "Power" => "Power draw over ", "Memory" => if aux.extra == "Shared" { "Dedicated and shared memory usage over " } else { "Memory usage over " }, "Power balance" => "Power input over ", "Encode" => "Video encode/decode utilization over ", _ => name.clone() }
+    let height:f32 = if m.key == "cpu" && m.options.cpuMode == 1 { 130.0 } else { 0.0 }
+    .Some(Panel { m:move aux,title:if past { translated(caption) } else { "${translated(caption)}$over" },scale:move scale,height:height,past:past })
 }
 
-priv fn paintDetail(mut p:Performance,s:Sample,interval:u64,phase:u64) needs { Gtk,std.mem.Arena } {
-    p.current = p.shown.get_cloned(selected(p.list)) ?? 0
-    let m = s.meters[p.current].clone()
-    p.key = m.key.clone()
-    Gtk.text(p.title,cstr(localTitle(m.title)))
-    Gtk.text(p.model,cstr(m.model))
-    Gtk.tip(p.model,cstr(if m.model.len() > 30 { m.model.clone() } else { "" }))
-    showFacts(mut p.info,m.stats)
-    let tone = "tone-${m.color.replace("#","")}"
-    if tone != p.tone {
-        if p.tone != "" { Gtk.unstyle(p.info.root,cstr(p.tone)) }
-        Gtk.style(p.info.root,cstr(tone))
-        p.tone = tone.clone()
+priv fn composition(mut v:ui.View<Msg>,w:f32,m:Meter,k:Look) needs { Catalog } {
+    let ink = paint(m.color)
+    let shades:Vec<f32> = [0.45,0.32,0.18,0.0]
+    let names = ["In Use:","Modified:","Standby:","Free:"]
+    let total:u64 = 0
+    for x in m.composition { total += x }
+    v.row("bar",ui.Box { w:.Fixed(w),h:.Fixed(36.0),style:v.style(ui.Style { radius:7.0,border_w:1.0,border:.Some(ink),clip_children:true }) }) { mut v =>
+        for i in 0..m.composition.len() {
+            let part = w*m.composition[i].to_f32()/std.num.max(total,1).to_f32()
+            v.row_ix(i,ui.Box { w:.Fixed(part),h:.Fill,align:.Center,style:v.style(ui.Style { bg:.Some(ink.with_alpha(shades[std.num.min(i,3)])),clip_children:true }) }) { mut v =>
+                if i > 0 { v.rect("edge",ui.Box { w:.Fixed(1.0),h:.Fill,style:v.style(ui.Style { bg:.Some(ink) }) }) }
+                if part > 110.0 { v.col("t",ui.Box { pad:ui.Insets.xy(8.0,0.0) }) { mut v =>
+                    wide(mut v,"n",translated(names[std.num.min(i,3)]).replace(":",""),10.0,0,k.dim)
+                    wide(mut v,"v",units(m.composition[i],m.options.mem),11.0,2,k.text)
+                } }
+            }
+        }
     }
-    let kind = meterKind(m)
-    let scale = if m.category != "" { "${units(m.limit,m.options.network)}/s" } else if kind == "Fan" { "${m.limit} RPM" } else { "100%" }
-    if m.key == "ram" || m.key.starts_with("card") { m.extra = "" }
-    let title = if m.category != "" { "Throughput over " } else { match kind {
-        "Memory" => "Memory usage over "
-        "Disk" => "Active time over "
-        "Fan" => "Fan speed over "
-        _ => if m.kind == "Battery" { "Percentage over " } else { "Utilization over " }
-    } }
+}
+
+// One small graph for every logical processor.
+priv fn coreGrid(mut v:ui.View<Msg>,w:f32,h:f32,m:Meter,phase:u64) {
+    let cols:u64 = 1
+    while cols*cols < m.cores.len() { cols += 1 }
+    let rows = (m.cores.len()+cols-1)/cols
+    let gap:f32 = 6.0
+    let dx = (w-gap*(cols-1).to_f32())/cols.to_f32()
+    let dy = (h-gap*(rows-1).to_f32())/rows.to_f32()
+    let one = m.clone()
+    one.cores = []
+    one.extra = ""
+    v.col("cores",ui.Box { w:.Fixed(w),h:.Fixed(h),gap:gap }) { mut v =>
+        for y in 0..rows { v.row_ix(y,ui.Box { gap:gap }) { mut v =>
+            for x in 0..cols {
+                let i = y*cols+x
+                if i >= m.cores.len() { continue }
+                let kernel = m.kernel.get_cloned(i) ?? []
+                one.extra = if m.options.kernel && kernel.len() > 0 { "Kernel" } else { "" }
+                graph(mut v,"c$i",dx,dy,one,m.cores[i],kernel,false,phase)
+            }
+        } }
+    }
+}
+
+priv fn devicePage(d:Desk,mut v:ui.View<Msg>,w:f32,h:f32,k:Look) needs { Catalog } {
+    let m = device(d) ?? Meter { key:"",title:"",model:"",color:"#3584e4",label:"",subtitle:"",stats:"" }
+    if m.key == "" { return }
+    let interval = pace_(d)
+    let phase = if m.options.sliding && !d.paused { diff(1000,diff(d.now,d.s.stamp)*1000/interval) } else { 0 }
+    let info = d.info && w > 760.0
+    let across = std.num.max(w-24.0-(if info { 288.0 } else { 0.0 }),120.0)
     let over = span(m.options,interval)
-    describe(p.main,"${translated(title).to_str() ?? title.clone()}$over",scale)
-    visible(p.split,m.key == "cpu")
-    visible(p.disk,m.key.starts_with("disk-") && m.smart)
-    visible(p.networkSettings,m.category != "")
-    visible(p.eject,m.removableSeq != "")
-    additional(m,0,p.middle,phase,over)
-    additional(m,1,p.bottom,phase,over)
-    draw(p.main.pic,m,m.options.cpuMode == 1,false,phase)
+    let list:Vec<Panel> = [mainPanel(m,over)]
+    for slot in 0..2u64 { if lowerPanel(m,slot,over) is .Some(p) { list.push(p.clone()) } }
+    let fixed:f32 = 24.0+42.0
+    let shares:f32 = 0.0
+    for p in list {
+        fixed += 25.0+p.height
+        if p.height == 0.0 { shares += 1.0 }
+    }
+    let each = std.num.max((h-fixed)/std.num.max(shares,1.0),36.0)
+    v.row("columns",ui.Box { h:.Fill,gap:18.0,pad:ui.Insets.all(12.0) }) { mut v =>
+        v.col("plots",ui.Box { w:.Fixed(across),h:.Fill,gap:8.0 }) { mut v =>
+            v.row("title",ui.Box { h:.Fixed(34.0),align:.Center,gap:4.0 }) { mut v =>
+                say(mut v,"name",deviceTitle(m.title),24.0,3,k.text)
+                v.spacer("s",.Fixed(8.0),.Fixed(1.0))
+                v.text_box("model",m.model,.Fill,.Fixed(25.0),v.style(ui.Style { font:type(17.0,2),color:.Some(k.text),text_align:.Some(.Right) }))
+                if m.key == "cpu" { tool(mut v,"grid","grid",translated("Logical CPUs"),m.options.cpuMode == 1,k,true,.Set("cpuMode",if m.options.cpuMode == 1 { 0 } else { 1 })) }
+                if m.key.starts_with("disk-") && m.smart { tool(mut v,"smart","info",translated("Show SMART Data"),false,k,!d.working,.Do("smart")) }
+                if m.category != "" { tool(mut v,"net","external",translated("Network Settings"),false,k,true,.Do("network")) }
+                if m.removableSeq != "" { tool(mut v,"eject","eject",translated("Eject"),false,k,!d.working,.Do("eject")) }
+                tool(mut v,"copy","copy",translated("Copy"),false,k,true,.Do("copy-device"))
+            }
+            for i in 0..list.len() {
+                let p = list[i]
+                let tall = if p.height > 0.0 { p.height } else { each }
+                v.col_at("graph",i,ui.Box { gap:3.0 }) { mut v =>
+                    v.row("c",ui.Box { h:.Fixed(14.0),align:.Center,gap:12.0 }) { mut v =>
+                        wide(mut v,"l",p.title,11.0,0,k.dim)
+                        say(mut v,"r",p.scale,11.0,0,k.dim)
+                    }
+                    if p.bar { composition(mut v,across,p.m,k) }
+                    else if i == 0 && m.key == "cpu" && m.options.cpuMode == 1 && m.cores.len() > 0 { coreGrid(mut v,across,tall,p.m,phase) }
+                    else { graph(mut v,"g",across,tall,p.m,p.m.graph,p.m.second,false,if p.past { 0 } else { phase }) }
+                }
+            }
+        }
+        v.on_input_masked(ui.InputMask.of(.Down),|move e| match e.kind { .Down { button,.. } => if button is .Right { .Send(Msg.Menu("device",e.rect.x+e.x,e.rect.y+e.y)) } else { .Pass }, _ => .Pass })
+        if info { v.scroll("readings",ui.Box { w:.Fixed(270.0),h:.Fill,pad:ui.Insets { left:0.0,top:42.0,right:0.0,bottom:0.0,specified:true } }) { mut v => showFacts(mut v,"facts",m.stats,false,262.0,paint(m.color),k) } }
+    }
 }
 
-test "power scales round up to readable steps" {
-    assert rounded125(1000) == 1000
-    assert rounded125(1001) == 2000
-    assert rounded125(23456) == 50000
-    assert rounded125(51000) == 100000
+priv fn graphChoices(mut out:Vec<Item>,title:str,key:str,names:Vec<str>,now:u64) needs { Catalog } {
+    out.push(Item { title:translated(title),heading:true })
+    for i in 0..names.len() { out.push(Item { title:translated(names[i]),act:"set $key $i",marks:true,on:now == i }) }
 }
 
-test "companion traces keep their own scale" {
-    let m = Meter {key:"card0",title:"GPU",model:"",color:"",label:"",subtitle:"",stats:""}
-    m.channels.insert("Memory",[50])
-    m.channels.insert("Shared",[10])
-    m.limits.insert("Memory",100)
-    m.limits.insert("Shared",40)
-    assert channel(mut m,"Memory")
-    assert m.limit == 100 && m.second[0] == 25 && m.extra == "Shared"
+// The entries of the graph menu for a device, each standing for a preference.
+priv fn deviceMenu(d:Desk) -> Vec<Item> needs { Catalog } {
+    let out:Vec<Item> = []
+    let m = device(d) ?? Meter { key:"",title:"",model:"",color:"",label:"",subtitle:"",stats:"" }
+    let o = d.s.options
+    if m.key == "cpu" {
+        graphChoices(mut out,"Change Top Graph To","cpuMode",["Overall","Logical CPUs","All threads","Stacked"],o.cpuMode)
+        graphChoices(mut out,"Change Bottom Graph To","cpuBottom",["None","Temperature","Clock Speed","Power Draw"],o.cpuBottom)
+        out.push(Item { title:translated("Show Kernel Times"),act:"set kernel ${if o.kernel { "0" } else { "1" }}",marks:true,on:o.kernel })
+        out.push(Item {})
+    } else if m.key == "ram" {
+        out.push(Item { title:translated("Show Swap Usage"),act:"set swap ${if o.swap { "0" } else { "1" }}",marks:true,on:o.swap })
+        out.push(Item { title:translated("Show Memory Composition"),act:"set composition ${if o.composition { "0" } else { "1" }}",marks:true,on:o.composition })
+        out.push(Item {})
+    } else if m.key.starts_with("card") {
+        let graphs:Vec<str> = ["None","Encode / Decode","Memory Usage","Power Draw","Clock Speeds","Temperature"]
+        graphChoices(mut out,"Change Middle Graph To","middle",graphs,o.middle)
+        graphChoices(mut out,"Change Bottom Graph To","bottom",graphs,o.bottom)
+        out.push(Item {})
+    }
+    out.push(Item { title:translated("Copy"),keys:"Ctrl+C",act:"copy-device" })
+    out.push(Item { title:translated("Summary"),keys:"Ctrl+M",act:"summary" })
+    out.push(Item { title:translated("Preferences"),keys:"Ctrl+,",act:"prefs" })
+    out
 }

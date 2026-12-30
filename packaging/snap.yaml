@@ -1,13 +1,13 @@
 name: blood-control
-version: '0.0.1'
+version: '0.0.2'
 summary: Linux system monitor written in Blood
 description: |
   Monitor CPU, memory, disk, network, graphics, fans, batteries and processes.
-  This classic package uses the GTK 4.14 or later libraries on the host.
+  This classic package needs a Vulkan driver on the host.
 base: core24
 grade: devel
 confinement: classic
 apps:
   blood-control:
     command: usr/bin/blood-control
-    desktop: usr/share/applications/io.missioncenter.Blood.desktop
+    desktop: usr/share/applications/io.missioncenter.blood.desktop

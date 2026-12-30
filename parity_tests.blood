@@ -68,11 +68,11 @@ test "memory disk and network scales have independent unit bases" {
 test "shortening chart history truncates old samples in one update" {
     let h:Vec<u64> = []
     for i in 0..650 { history(mut h,i,600) }
-    assert h.len() == 600
+    assert h.len() == 601
     history(mut h,650,10)
-    assert h.len() == 10
-    assert h[0] == 641
-    assert h[9] == 650
+    assert h.len() == 11
+    assert h[0] == 640
+    assert h[10] == 650
 }
 
 test "weekly battery history uses a fixed time axis and current sample" {
@@ -116,7 +116,7 @@ test "PID 1 and the monitor reject actions before any system call to signal" {
     provide { std.sys.Host,Linux } {
         let init = Row {id:"test",pid:1,name:"init"}
         assert sendSignal(init,"Pause") == "Protected process"
-        let monitor = Row {id:"test",pid:Linux.self_id().to_u64(),name:"monitor"}
+        let monitor = Row {id:"test",pid:number(std.path.relative("/proc",std.sys.Fs.resolve("/proc/self")?)),name:"monitor"}
         assert sendSignal(monitor,"Stop") == "Protected process"
     }
 }

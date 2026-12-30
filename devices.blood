@@ -146,7 +146,7 @@ priv fn networks(mut s: Sample) needs { std.sys.Fs,std.sys.Process } {
             s.adapters.insert(id.clone(),if adapter == "" { id.clone() } else { adapter.clone() })
         }
         let capacity = if s.options.dynamic || speed.starts_with("-") { 0 } else { number(speed)*125000 }
-        record(mut s,Meter { category:category.clone(),physical:std.sys.Fs.exists("$p/device") ?? false,key:"net-$id",title:"${if kind == "Other" { "Network" } else { kind.clone() }} · $id",model:s.adapters.lookup(id) ?? id.clone(),color:"#c061cb",subtitle:"↓ ${units(rx,unit)}/s",label:withTemp("↑ ${units(tx,unit)}/s",temp),stats:info.clone(),extra:"Send",limit:capacity },rx,tx)
+        record(mut s,Meter { category:category.clone(),physical:std.sys.Fs.exists("$p/device") ?? false,key:"net-$id",title:"${if kind == "Other" { "Network" } else { kind.clone() }} · $id",model:s.adapters.lookup(id) ?? id.clone(),color:"#dc8add",subtitle:"↓ ${units(rx,unit)}/s",label:withTemp("↑ ${units(tx,unit)}/s",temp),stats:info.clone(),extra:"Send",limit:capacity },rx,tx)
     }
 }
 
@@ -258,7 +258,7 @@ priv fn accelerators(mut s: Sample) needs { std.sys.Fs,std.sys.Process } {
             fact(mut info,"Driver:",driver)
             fact(mut info,"Power state:",read("$p/power/runtime_status"))
             let title = if siblings > 1 { "$kind · ${position-1}" } else { kind.clone() }
-            record(mut s,Meter { limits:move limits,channels:move channels,key:id.clone(),title:title.clone(),model:model.clone(),subtitle:model.clone(),label:withTemp(load,temp),stats:info.clone(),color:"#e6614b",extra:if total > 0 { "VRAM" } else { "" } },number(busy),pct(used,total))
+            record(mut s,Meter { limits:move limits,channels:move channels,key:id.clone(),title:title.clone(),model:model.clone(),subtitle:model.clone(),label:withTemp(load,temp),stats:info.clone(),color:"#f66151",extra:if total > 0 { "VRAM" } else { "" } },number(busy),pct(used,total))
         }
     }
 }
@@ -307,7 +307,7 @@ priv fn fans(mut s: Sample) needs { std.sys.Fs } {
                 let v = corrected(p,fix,"${name}_$k")
                 if v != "" && !v.starts_with("-") { fact(mut info,match k { "min" => "Minimum:", "max" => "Maximum:", _ => "Target:" },"${number(v)} RPM") }
             }
-            record(mut s,Meter { auxiliary:move temps,auxiliaryTitle:"Temperature",key:"$hw-$name",title:if count > 1 { "Fan · ${position-1}" } else { "Fan" },model:desc.clone(),subtitle:desc.clone(),label:label.clone(),stats:info.clone(),color:"#9141ac",limit:number(corrected(p,fix,"${name}_max")) },rpm,0)
+            record(mut s,Meter { auxiliary:move temps,auxiliaryTitle:"Temperature",key:"$hw-$name",title:if count > 1 { "Fan · ${position-1}" } else { "Fan" },model:desc.clone(),subtitle:desc.clone(),label:label.clone(),stats:info.clone(),color:"#813d9c",limit:number(corrected(p,fix,"${name}_max")) },rpm,0)
         }
     }
 }
@@ -429,7 +429,7 @@ priv fn batteries(mut s: Sample) needs { std.sys.Fs,std.sys.Clock } {
         }
         let week = if supply { batteryHistory(model,x) } else { [] }
         let name = "$maker $model".trim()
-        record(mut s,Meter { kind:"Battery",week:move week,channels:move channels,key:id.clone(), title:if same > 1 { "${kinds[index]} · $before" } else { kinds[index].clone() },model:if name == "" { id.clone() } else { name.clone() },subtitle:if status == "Unknown" { name.clone() } else { status.clone() },label:withTemp("$x%",temp),stats:info.clone(),color:"#2ec27e" },x,0)
+        record(mut s,Meter { kind:"Battery",week:move week,channels:move channels,key:id.clone(), title:if same > 1 { "${kinds[index]} · $before" } else { kinds[index].clone() },model:if name == "" { id.clone() } else { name.clone() },subtitle:if status == "Unknown" { name.clone() } else { status.clone() },label:withTemp("$x%",temp),stats:info.clone(),color:"#57e389" },x,0)
     }
 }
 
@@ -444,7 +444,7 @@ priv fn nvidia(mut s:Sample,id:str,data:str) -> bool {
     channels.insert("Power",[(std.num.parse_f64(v[5]) ?? 0.0).to_u64()*1000])
     channels.insert("Memory",[n(v,2)*1048576])
     if v.len() > 8 { channels.insert("Clock speed",[n(v,8)]) }
-    record(mut s,Meter {channels:move channels,key:id.clone(),title:"GPU · $id",model:v[0].clone(),subtitle:v[0].clone(),label:"${v[1]}%",stats:move info,color:"#e6614b",extra:"VRAM"},n(v,1),pct(n(v,2),n(v,3)))
+    record(mut s,Meter {channels:move channels,key:id.clone(),title:"GPU · $id",model:v[0].clone(),subtitle:v[0].clone(),label:"${v[1]}%",stats:move info,color:"#f66151",extra:"VRAM"},n(v,1),pct(n(v,2),n(v,3)))
     true
 }
 

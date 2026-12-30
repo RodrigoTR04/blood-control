@@ -3,27 +3,6 @@ namespace control
 // The usage log: what kept the machine busy, and when. Every interval adds one
 // row for the whole system and one for each of the heaviest applications and
 // programs. Each day has its own CSV file in the state directory.
-priv shareable extern service Journal {
-    fn open(path:std.ffi.CStr,mode:std.ffi.CStr) -> u64 = "fopen"
-    fn put(text:std.ffi.CStr,file:u64) -> i32 = "fputs"
-    fn close(file:u64) -> i32 = "fclose"
-    fn seek(file:u64,offset:i64,whence:i32) -> i32 = "fseek"
-    fn tell(file:u64) -> i64 = "ftell"
-    fn descriptor(file:u64) -> i32 = "fileno"
-    fn lock(fd:i32,operation:i32) -> i32 = "flock"
-    fn protect(path:std.ffi.CStr,mode:u32) -> i32 = "chmod"
-    fn folder(path:std.ffi.CStr,mode:i32) -> i32 = "g_mkdir_with_parents"
-    fn local(seconds:i64) -> u64 = "g_date_time_new_from_unix_local"
-    fn drop(date:u64) = "g_date_time_unref"
-    fn year(date:u64) -> i32 = "g_date_time_get_year"
-    fn month(date:u64) -> i32 = "g_date_time_get_month"
-    fn day(date:u64) -> i32 = "g_date_time_get_day_of_month"
-    fn hour(date:u64) -> i32 = "g_date_time_get_hour"
-    fn minute(date:u64) -> i32 = "g_date_time_get_minute"
-    fn second(date:u64) -> i32 = "g_date_time_get_second"
-    fn offset(date:u64) -> i64 = "g_date_time_get_utc_offset"
-}
-
 // Percentages are hundredths of a percent of the whole machine, sizes bytes and
 // rates bytes per second.
 @derive(Copy)
@@ -242,14 +221,6 @@ priv fn parseRecord(line:str) -> Option<Record> {
 @derive(Copy)
 priv struct Moment { year:u64,month:u64,day:u64,hour:u64,minute:u64,second:u64,offset:i64 }
 
-priv fn moment(time:u64) -> Moment needs { Journal } {
-    let d = Journal.local(time.to_i64())
-    if d == 0 { return Moment { year:1970,month:1,day:1,hour:0,minute:0,second:0,offset:0 } }
-    let out = Moment { year:Journal.year(d).to_u64(),month:Journal.month(d).to_u64(),day:Journal.day(d).to_u64(),hour:Journal.hour(d).to_u64(),minute:Journal.minute(d).to_u64(),second:Journal.second(d).to_u64(),offset:Journal.offset(d)/60000000 }
-    Journal.drop(d)
-    out
-}
-
 priv fn dayName(m:Moment) -> str { "${m.year}-${two(m.month)}-${two(m.day)}" }
 priv fn clockName(m:Moment) -> str { "${two(m.hour)}:${two(m.minute)}" }
 
@@ -280,44 +251,64 @@ priv fn isUsageFile(name:str) -> bool {
 
 priv fn usageFiles(dir:str) -> Vec<str> needs { std.sys.Fs } { if dir == "" { [] } else { [name.clone() for name in files(dir) if isUsageFile(name)] } }
 
-priv fn appendRecords(dir:str,records:Vec<Record>) -> bool needs { Journal } {
+// The log tells what someone ran, so only they may read it.
+priv fn privateDir(dir:str) needs { std.sys.Fs } {
+    std.sys.Fs.make_dir_all(std.path.parent(dir) ?? "/") ?? ()
+    std.sys.Fs.create_dir_mode(dir,448) ?? ()
+}
+
+priv fn addText(path:str,how:std.sys.OpenHow,text:str) -> bool needs { std.sys.Fs } {
+    try {
+        let fd = std.sys.Fs.open(path,how)?
+        defer std.sys.Fs.close_quiet(move fd)
+        std.sys.Fs.write_all(fd,std.bytes.of_str(text).view_of())?
+        true
+    } catch { std.sys.IoError { .. } => false }
+}
+
+priv fn appendRecords(dir:str,records:Vec<Record>) -> bool needs { std.sys.Fs,Calendar } {
     if dir == "" || records.len() == 0 { return false }
+    privateDir(dir)
     let path = "$dir/usage-${dayName(moment(records[0].time))}.csv"
-    provide { std.mem.Arena } {
-        // The log tells what someone ran, so only they may read it.
-        let _ = Journal.folder(cstr(dir),448)
-        let _ = Journal.protect(cstr(dir),448)
-        let file = Journal.open(cstr(path),c"a")
-        if file == 0 { return false }
-        let _ = Journal.seek(file,0,2)
-        let text = if Journal.tell(file) == 0 { "${usageHeader()}\n" } else { "" }
-        for r in records { text.push(recordLine(r,"${r.time}")) }
-        let ok = Journal.put(cstr(text),file) >= 0
-        return Journal.close(file) == 0 && ok
-    }
+    let text = if std.sys.Fs.exists(path) ?? false { "" } else { "${usageHeader()}\n" }
+    for r in records { text.push(recordLine(r,"${r.time}")) }
+    addText(path,.Append,text)
 }
 
 // Two windows would record everything twice. The lock is held by whoever
-// started first and ends with the process. Returns 0 when it is taken.
-priv fn lockUsage(dir:str) -> u64 needs { Journal } {
-    if dir == "" { return 0 }
-    provide { std.mem.Arena } {
-        let _ = Journal.folder(cstr(dir),448)
-        let file = Journal.open(cstr("$dir/lock"),c"ae")
-        if file == 0 { return 0 }
-        // Exclusive, without waiting.
-        if Journal.lock(Journal.descriptor(file),6) == 0 { return file }
-        let _ = Journal.close(file)
-        return 0
-    }
+// started first and ends with the process.
+priv fn lockUsage(dir:str) -> Option<std.os.Fd> needs { std.sys.Fs } {
+    if dir == "" { return .None }
+    privateDir(dir)
+    let fd = std.sys.Fs.open("$dir/lock",.ReadWriteCreate) catch { std.sys.IoError { .. } => { return .None } }
+    let held = try {
+        std.sys.Fs.lock(fd,.ExclusiveNonBlocking)?
+        true
+    } catch { std.sys.IoError { .. } => false }
+    if held { return .Some(move fd) }
+    std.sys.Fs.close_quiet(move fd)
+    .None
 }
 
-priv fn pruneUsage(dir:str,now:u64,days:u64) needs { std.sys.Fs,Journal } {
+priv fn pruneUsage(dir:str,now:u64,days:u64) needs { std.sys.Fs,Calendar } {
     let oldest = "usage-${dayName(moment(diff(now,days*86400)))}.csv"
     for name in usageFiles(dir) { if std.text.cmp(name,oldest) is .Less { std.sys.Fs.remove("$dir/$name") ?? () } }
 }
 
-priv fn deleteUsage(dir:str) needs { std.sys.Fs } { for name in usageFiles(dir) { std.sys.Fs.remove("$dir/$name") ?? () } }
+// Its time tells other windows that the log was deleted.
+priv const DELETED:str = "deleted"
+
+// Says whether nothing is left. A directory that cannot be read may still hold
+// everything, one that does not exist holds nothing.
+priv fn deleteUsage(dir:str) -> bool needs { std.sys.Fs } {
+    if dir == "" { return true }
+    let before = try { std.sys.Fs.list(dir)? } catch { std.sys.IoError { kind,.. } => { return kind is .NotFound } }
+    for entry in before { if isUsageFile(entry.name) { std.sys.Fs.remove("$dir/${entry.name}") ?? () } }
+    let _ = addText("$dir/$DELETED",.Truncate,"The usage log was deleted.\n")
+    let after = try { std.sys.Fs.list(dir)? } catch { std.sys.IoError { .. } => { return false } }
+    for entry in after { if isUsageFile(entry.name) { return false } }
+    true
+}
 
 // Reads a file line by line. A line with invalid text is skipped on its own.
 priv struct Lines {
@@ -337,7 +328,7 @@ priv fn nextLine(mut l:Lines) -> Option<str> {
     .None
 }
 
-priv fn usageFilesSince(dir:str,from:u64) -> Vec<str> needs { std.sys.Fs,Journal } {
+priv fn usageFilesSince(dir:str,from:u64) -> Vec<str> needs { std.sys.Fs,Calendar } {
     let first = "usage-${dayName(moment(from))}.csv"
     [name.clone() for name in usageFiles(dir) if !(std.text.cmp(name,first) is .Less)]
 }
@@ -492,7 +483,7 @@ priv fn finish(move d:Digest) -> Report {
     out
 }
 
-priv fn report(dir:str,metric:u64,from:u64,until:u64,buckets:u64) -> Report needs { std.sys.Fs,Journal } {
+priv fn report(dir:str,metric:u64,from:u64,until:u64,buckets:u64) -> Report needs { std.sys.Fs,Calendar } {
     let d = digest(metric,from,until,buckets)
     for name in usageFilesSince(dir,from) {
         let lines = usageLines(dir,name)
@@ -523,43 +514,46 @@ priv fn exportLine(r:Record,time:str) -> str {
     recordLine(safe,time)
 }
 
-priv fn writeExport(dir:str,from:u64,until:u64,path:str,json:bool) -> Option<u64> needs { std.sys.Fs,Journal } {
-    let file:u64 = 0
-    provide { std.mem.Arena } { file = Journal.open(cstr(path),c"w") }
-    if file == 0 { return .None }
-    let ok = Journal.put(if json { c"[" } else { c"" },file) >= 0
+priv fn writeExport(dir:str,from:u64,until:u64,path:str,json:bool) -> Option<u64> needs { std.sys.Fs,Calendar } {
     let count:u64 = 0
-    let time:u64 = 0
-    let label = ""
-    if !json { provide { std.mem.Arena } { ok = Journal.put(cstr("${usageHeader()}\n"),file) >= 0 && ok } }
-    for name in usageFilesSince(dir,from) {
-        let lines = usageLines(dir,name)
-        while nextLine(mut lines) is .Some(line) {
-            if !ok { break }
-            if parseRecord(line) is .Some(r) {
-                if r.time < from || r.time > until { continue }
-                if r.time != time {
-                    time = r.time
-                    label = isoName(moment(time))
+    try {
+        let fd = std.sys.Fs.open(path,.Truncate)?
+        defer std.sys.Fs.close_quiet(move fd)
+        let time:u64 = 0
+        let label = ""
+        let text = if json { "[" } else { "${usageHeader()}\n" }
+        for name in usageFilesSince(dir,from) {
+            let lines = usageLines(dir,name)
+            while nextLine(mut lines) is .Some(line) {
+                if parseRecord(line) is .Some(r) {
+                    if r.time < from || r.time > until { continue }
+                    if r.time != time {
+                        time = r.time
+                        label = isoName(moment(time))
+                    }
+                    text.push(if json { "${if count > 0 { "," } else { "" }}\n${recordJson(r,label)}" } else { exportLine(r,label) })
+                    count += 1
+                    if text.len() > 65536 {
+                        std.sys.Fs.write_all(fd,std.bytes.of_str(text).view_of())?
+                        text = ""
+                    }
                 }
-                let text = if json { "${if count > 0 { "," } else { "" }}\n${recordJson(r,label)}" } else { exportLine(r,label) }
-                provide { std.mem.Arena } { ok = Journal.put(cstr(text),file) >= 0 && ok }
-                count += 1
             }
         }
-    }
-    if json { ok = Journal.put(c"\n]\n",file) >= 0 && ok }
-    ok = Journal.close(file) == 0 && ok
-    if ok { .Some(count) } else { .None }
+        if json { text.push("\n]\n") }
+        std.sys.Fs.write_all(fd,std.bytes.of_str(text).view_of())?
+    } catch { std.sys.IoError { .. } => { return .None } }
+    .Some(count)
 }
 
 // Returns the number of entries written, or nothing when the file could not be
 // written completely. An existing file is only replaced by a complete one.
-priv fn exportUsage(dir:str,from:u64,until:u64,path:str,json:bool) -> Option<u64> needs { std.sys.Fs,Journal } {
+priv fn exportUsage(dir:str,from:u64,until:u64,path:str,json:bool) -> Option<u64> needs { std.sys.Fs,Calendar } {
     if path == "" { return .None }
     let target = std.sys.Fs.resolve(path) ?? path
     let part = "$target.part"
-    if std.sys.Fs.exists(part) ?? false { return .None }
+    // Someone else's file of that name is left alone.
+    if !addText(part,.CreateNew,"") { return .None }
     let count = writeExport(dir,from,until,part,json)
     if count is .None {
         std.sys.Fs.remove(part) ?? ()
@@ -595,7 +589,7 @@ priv struct UsageResult {
 
 // Reads and writes the log off the main thread, one job at a time. A job with a
 // path is an export.
-priv fn analyst(jobs:std.sync.Channel<UsageJob>,done:std.sync.Channel<UsageResult>) needs { std.sys.Fs,Journal } {
+priv fn analyst(jobs:std.sync.Channel<UsageJob>,done:std.sync.Channel<UsageResult>) needs { std.sys.Fs,Calendar } {
     while true {
         let job = jobs.recv() catch { std.sync.ChannelClosed { .. } => { return } }
         let result = UsageResult { key:job.key.clone(),path:job.path.clone() }
@@ -607,6 +601,7 @@ priv fn analyst(jobs:std.sync.Channel<UsageJob>,done:std.sync.Channel<UsageResul
             let end = if newest <= job.until && job.until-newest < 660 { newest } else { job.until }
             result.report = report(job.dir,job.metric,diff(end,job.span),end,usageBuckets())
         }
-        if done.send(move result) is .Err(_) { return }
+        // Exports that were asked for are written even if the window is gone.
+        let _ = done.send(move result)
     }
 }

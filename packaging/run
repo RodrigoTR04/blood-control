@@ -1,0 +1,9 @@
+#!/bin/sh
+# Starts the program from the checkout it was built in, with the graphics
+# library that its build downloaded.
+here=$(dirname "$(readlink -f "$0")")
+library=$(sh "$here/vendor/wgpu/fetch.sh")/lib
+# Programs it opens get the path back that was set before.
+export BLOOD_CONTROL_LIBRARY_PATH="${LD_LIBRARY_PATH-}"
+export LD_LIBRARY_PATH="$library${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+exec "$here/build/control" "$@"

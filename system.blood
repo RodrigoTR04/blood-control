@@ -1,0 +1,435 @@
+namespace control
+
+// Time zones, translations and constants of the kernel.
+
+priv fn little(b:[u8],at:u64) -> u64 {
+    if at+4 > b.len() { return 0 }
+    b[at].to_u64()+(b[at+1].to_u64() << 8)+(b[at+2].to_u64() << 16)+(b[at+3].to_u64() << 24)
+}
+priv fn big(b:[u8],at:u64) -> u64 {
+    if at+4 > b.len() { return 0 }
+    (b[at].to_u64() << 24)+(b[at+1].to_u64() << 16)+(b[at+2].to_u64() << 8)+b[at+3].to_u64()
+}
+priv fn big64(b:[u8],at:u64) -> i64 {
+    // Two's complement without shifting into the sign.
+    let high = big(b,at)
+    let low = big(b,at+4).to_i64()
+    if high >= 2147483648 { (high-2147483648).to_i64()*4294967296+low-9223372036854775807-1 } else { high.to_i64()*4294967296+low }
+}
+
+// ---- time zone: the compiled file every distribution links as /etc/localtime
+
+// Seconds east of UTC at a moment.
+priv fn zoneOffset(b:[u8],time:i64) -> i64 {
+    if b.len() < 44 || b[0] != 'T' || b[1] != 'Z' || b[2] != 'i' || b[3] != 'f' { return 0 }
+    // The second block has 64-bit times and exists since version 2.
+    let wide:u64 = 4
+    let at:u64 = 0
+    if b[4] >= '2' {
+        at = 44+big(b,32)*5+big(b,36)*6+big(b,40)+big(b,28)*8+big(b,24)+big(b,20)
+        wide = 8
+    }
+    let times = big(b,at+32)
+    let types = big(b,at+36)
+    let start = at+44
+    let kinds = start+times*wide
+    let table = kinds+times
+    if types == 0 || table+types*6 > b.len() { return 0 }
+    let kind:u64 = 0
+    let last:i64 = -9223372036854775807
+    for i in 0..times {
+        let when = if wide == 8 { big64(b,start+i*8) } else { signed(big(b,start+i*4)) }
+        if when > time { break }
+        last = when
+        kind = b[kinds+i].to_u64()
+    }
+    if times > 0 && time >= last && wide == 8 {
+        let after = if wide == 8 { big64(b,start+(times-1)*8) } else { 0 }
+        if time >= after {
+            // Beyond the table a rule in text form applies.
+            let from = table+types*6+big(b,at+40)+big(b,at+28)*12+big(b,at+24)+big(b,at+20)+1
+            if from < b.len() {
+                let rule = at_(std.text.from_utf8_slice(b[from..b.len()]) ?? "")
+                if posixOffset(rule,time) is .Some(x) { return x }
+            }
+        }
+    }
+    signed(big(b,table+std.num.min(kind,types-1)*6))
+}
+
+priv fn at_(s:str) -> str { at(s.split("\n"),0) }
+priv fn signed(x:u64) -> i64 { if x >= 2147483648 { x.to_i64()-4294967296 } else { x.to_i64() } }
+
+priv struct Scan { text:str,at:u64 = 0 }
+
+priv fn peek(s:Scan) -> u8 { if s.at < s.text.len() { s.text.byte(s.at) } else { 0 } }
+
+priv fn scanName(mut s:Scan) -> bool {
+    let start = s.at
+    if peek(s) == '<' {
+        while s.at < s.text.len() && peek(s) != '>' { s.at += 1 }
+        s.at += 1
+    } else { while (peek(s) >= 'a' && peek(s) <= 'z') || (peek(s) >= 'A' && peek(s) <= 'Z') { s.at += 1 } }
+    s.at > start
+}
+
+// Longer numbers than any rule needs stop growing instead of overflowing.
+priv fn scanNumber(mut s:Scan) -> i64 {
+    let out:i64 = 0
+    while digit(peek(s)) {
+        if out < 100000000 { out = out*10+(peek(s)-'0').to_i64() }
+        s.at += 1
+    }
+    out
+}
+
+// [+-]hh[:mm[:ss]] in seconds.
+priv fn scanTime(mut s:Scan) -> i64 {
+    let negative = peek(s) == '-'
+    if peek(s) == '-' || peek(s) == '+' { s.at += 1 }
+    let out = scanNumber(mut s)*3600
+    let unit:i64 = 60
+    while peek(s) == ':' && unit > 0 {
+        s.at += 1
+        out += scanNumber(mut s)*unit
+        unit /= 60
+    }
+    if negative { 0-out } else { out }
+}
+
+// Mm.w.d[/time], Jn or n, as seconds since the start of the year in local time.
+priv fn scanDay(mut s:Scan,year:i64) -> Option<i64> {
+    if peek(s) != ',' { return .None }
+    s.at += 1
+    let first = daysFrom(year,1,1)
+    let day:i64 = 0
+    if peek(s) == 'M' {
+        s.at += 1
+        let month = scanNumber(mut s)
+        if peek(s) != '.' { return .None }
+        s.at += 1
+        let week = scanNumber(mut s)
+        if peek(s) != '.' { return .None }
+        s.at += 1
+        if !digit(peek(s)) { return .None }
+        let weekday = scanNumber(mut s)
+        if month < 1 || month > 12 || week < 1 || week > 5 || weekday > 6 { return .None }
+        let start = daysFrom(year,month,1)
+        // The epoch was a Thursday.
+        let ahead = (weekday-(start+4)%7+7)%7
+        day = start+ahead+(week-1)*7
+        let next = if month == 12 { daysFrom(year+1,1,1) } else { daysFrom(year,month+1,1) }
+        while day >= next { day -= 7 }
+    } else {
+        let julian = peek(s) == 'J'
+        if julian { s.at += 1 }
+        if !digit(peek(s)) { return .None }
+        let n = scanNumber(mut s)
+        if n > 365 && !julian || julian && (n < 1 || n > 365) { return .None }
+        day = first+n-(if julian { 1 } else { 0 })
+        if julian && n >= 60 && daysFrom(year,3,1)-daysFrom(year,2,1) == 29 { day += 1 }
+    }
+    let time:i64 = 7200
+    if peek(s) == '/' {
+        s.at += 1
+        time = scanTime(mut s)
+    }
+    .Some((day-first)*86400+time)
+}
+
+priv fn posixOffset(rule:str,time:i64) -> Option<i64> {
+    let s = Scan { text:rule.clone() }
+    if rule == "" || !scanName(mut s) { return .None }
+    // A name alone is no rule.
+    if !digit(peek(s)) && peek(s) != '-' && peek(s) != '+' { return .None }
+    let standard = 0-scanTime(mut s)
+    if s.at >= rule.len() || !scanName(mut s) { return .Some(standard) }
+    let summer = standard+3600
+    if s.at < rule.len() && peek(s) != ',' { summer = 0-scanTime(mut s) }
+    if s.at >= rule.len() { return .Some(standard) }
+    let local = time+standard
+    let year = civil(floorDays(local)).year
+    let start = scanDay(mut s,year) ?? NEVER
+    let end = scanDay(mut s,year) ?? NEVER
+    if start == NEVER || end == NEVER { return .Some(standard) }
+    let zero = daysFrom(year,1,1)*86400
+    let on = zero+start-standard
+    let off = zero+end-summer
+    let warm = if on < off { time >= on && time < off } else { time >= on || time < off }
+    .Some(if warm { summer } else { standard })
+}
+
+priv const NEVER:i64 = -9223372036854775807
+
+@derive(Copy)
+priv struct Civil { year:i64,month:i64,day:i64 }
+
+priv fn floorDays(seconds:i64) -> i64 { if seconds >= 0 { seconds/86400 } else { 0-(86399-seconds)/86400 } }
+
+// Days since 1970 and back, for the proleptic Gregorian calendar.
+priv fn daysFrom(year:i64,month:i64,day:i64) -> i64 {
+    let y = if month <= 2 { year-1 } else { year }
+    let era = (if y >= 0 { y } else { y-399 })/400
+    let of = y-era*400
+    let m = (month+9)%12
+    let doy = (153*m+2)/5+day-1
+    era*146097+of*365+of/4-of/100+doy-719468
+}
+
+priv fn civil(days:i64) -> Civil {
+    let z = days+719468
+    let era = (if z >= 0 { z } else { z-146096 })/146097
+    let doe = z-era*146097
+    let yoe = (doe-doe/1460+doe/36524-doe/146096)/365
+    let doy = doe-(365*yoe+yoe/4-yoe/100)
+    let mp = (5*doy+2)/153
+    let month = if mp < 10 { mp+3 } else { mp-9 }
+    Civil { year:yoe+era*400+(if month <= 2 { 1 } else { 0 }),month:month,day:doy-(153*mp+2)/5+1 }
+}
+
+// The zone of this process: compiled data, or a rule in text form.
+pub struct Zone {
+    data:Vec<u8> = []
+    rule:str = ""
+}
+
+// TZ names a file or holds a rule. Empty means UTC, and without it the zone of
+// the system counts.
+priv fn readZone(setting:Option<str>) -> Zone needs { std.sys.Fs } {
+    let wanted = setting ?? ""
+    if setting is .Some(_) && wanted == "" { return Zone {} }
+    let name = if wanted.starts_with(":") { wanted[1..wanted.len()].clone() } else { wanted.clone() }
+    let path = if name == "" { "/etc/localtime" } else if name.starts_with("/") { name.clone() } else { "/usr/share/zoneinfo/$name" }
+    if !name.contains("..") {
+        let b = std.sys.Fs.read_regular_bounded(path,1048576) ?? std.bytes.Bytes.new()
+        if b.len() > 0 { return Zone { data:b.view_of().to_vec() } }
+    }
+    if name != "" && posixOffset(name,0) is .Some(_) { return Zone { rule:name.clone() } }
+    Zone {}
+}
+
+// Local time, for the window and the workers alike.
+pub shareable service Calendar { fn offset(time:i64) -> i64 }
+
+pub layer Calendar.Here(move zone:Zone): Calendar {
+    fn offset(time:i64) -> i64 { if zone.rule != "" { posixOffset(zone.rule,time) ?? 0 } else { zoneOffset(zone.data.view_of(),time) } }
+}
+
+priv fn moment(time:u64) -> Moment needs { Calendar } { momentAt(time,Calendar.offset(time.to_i64())) }
+
+priv fn momentAt(time:u64,offset:i64) -> Moment {
+    let local = time.to_i64()+offset
+    let days = floorDays(local)
+    let rest = (local-days*86400).to_u64()
+    let c = civil(days)
+    Moment { year:c.year.to_u64(),month:c.month.to_u64(),day:c.day.to_u64(),hour:rest/3600,minute:rest/60%60,second:rest%60,offset:offset/60 }
+}
+
+test "time zones follow their rules beyond the table" {
+    // Central European rules: summer time from the last Sunday of March.
+    let rule = "CET-1CEST,M3.5.0,M10.5.0/3"
+    assert posixOffset(rule,1798600000) == .Some(3600)
+    assert posixOffset(rule,1782900000) == .Some(7200)
+    assert posixOffset("<-03>3",0) == .Some(-10800)
+    // The southern summer spans the new year.
+    let south = "NZST-12NZDT,M9.5.0,M4.1.0/3"
+    assert posixOffset(south,1798600000) == .Some(46800)
+    assert posixOffset(south,1782900000) == .Some(43200)
+    assert civil(daysFrom(2026,12,30)).day == 30 && civil(0).year == 1970
+    // Rules that make no sense count as standard time.
+    assert posixOffset("CET-1CEST",1782900000) == .Some(3600) && posixOffset("CET-1CEST,M3.5.0",1782900000) == .Some(3600)
+    assert posixOffset("CET-1CEST,M99.5.0,M10.5.0",1782900000) == .Some(3600)
+    assert posixOffset("CET-1CEST,M3-5-0,M10.5.0",1782900000) == .Some(3600)
+    assert posixOffset("CET-1CEST,J0,J300",1782900000) == .Some(3600)
+    assert posixOffset("Foo/Bar",0) is .None
+    let _ = posixOffset("X99999999999999999999",0)
+    let m = momentAt(1798648200,0)
+    assert m.offset == 0 && m.year == 2026
+}
+
+// ---- constants the kernel hands to every program
+
+@derive(Copy)
+priv struct Machine { hz:u64 = 100,page:u64 = 4096 }
+
+priv fn auxiliary(b:[u8]) -> Machine {
+    let out = Machine {}
+    let i:u64 = 0
+    while i+16 <= b.len() {
+        let value = little(b,i+8)
+        if little(b,i) == 6 && value > 0 { out.page = value }
+        if little(b,i) == 17 && value > 0 { out.hz = value }
+        i += 16
+    }
+    out
+}
+
+priv fn machine() -> Machine needs { std.sys.Fs } { auxiliary((std.sys.Fs.read("/proc/self/auxv") ?? []).view_of()) }
+
+// ---- translations: the catalogs that msgfmt compiles
+
+pub struct Book {
+    texts:Map<str,str> = Map.new()
+    plural:str = ""
+}
+
+priv fn readBook(b:[u8]) -> Book {
+    let out = Book {}
+    if little(b,0) != 2500072158 { return out }
+    let count = little(b,8)
+    // Both tables have to fit, or a damaged file would keep this busy for long.
+    if count > b.len()/16 || little(b,12)+count*8 > b.len() || little(b,16)+count*8 > b.len() { return out }
+    let from = little(b,12)
+    let to = little(b,16)
+    let room:u64 = 16777216
+    for i in 0..count {
+        let size = little(b,from+i*8)
+        let at0 = little(b,from+i*8+4)
+        let size2 = little(b,to+i*8)
+        let at1 = little(b,to+i*8+4)
+        if at0+size > b.len() || at1+size2 > b.len() { return out }
+        // Entries may share bytes, so the size of the file is no limit.
+        room = diff(room,size+size2)
+        if room == 0 || size > 65536 || size2 > 65536 { return Book {} }
+        let key = std.text.from_utf8_slice(b[at0..at0+size]) ?? ""
+        let text = std.text.from_utf8_slice(b[at1..at1+size2]) ?? ""
+        if key == "" {
+            for line in text.lines() { if line.starts_with("Plural-Forms:") { out.plural = at(line.split("plural="),1).replace(";","").trim() } }
+        } else if text != "" { out.texts.insert(at(key.split("\u{0}"),0),text) }
+    }
+    out
+}
+
+// The rule is a C expression in n.
+priv fn pluralForm(rule:str,n:u64) -> u64 {
+    let usual:u64 = if n == 1 { 0 } else { 1 }
+    let text = rule.replace(" ","").replace("\t","").replace("\r","")
+    if text == "" || text.len() > 400 { return usual }
+    let depth:u64 = 0
+    for i in 0..text.len() {
+        let b = text.byte(i)
+        if b > 126 { return usual }
+        // Every one of these goes one level deeper at most.
+        if b == '(' || b == '?' { depth += 1 }
+    }
+    if depth > 40 { return usual }
+    let s = Scan { text:text }
+    ternary(mut s,n)
+}
+
+priv fn ternary(mut s:Scan,n:u64) -> u64 {
+    let answer = operation(mut s,n,0)
+    if peek(s) != '?' { return answer }
+    s.at += 1
+    let yes = ternary(mut s,n)
+    if peek(s) == ':' { s.at += 1 }
+    let no = ternary(mut s,n)
+    if answer != 0 { yes } else { no }
+}
+
+priv fn operation(mut s:Scan,n:u64,level:u64) -> u64 {
+    if level == 5 {
+        if peek(s) == '(' {
+            s.at += 1
+            let inner = ternary(mut s,n)
+            if peek(s) == ')' { s.at += 1 }
+            return inner
+        }
+        if peek(s) == 'n' {
+            s.at += 1
+            return n
+        }
+        return scanNumber(mut s).to_u64()
+    }
+    let left = operation(mut s,n,level+1)
+    let signs:Vec<Vec<str>> = [["||"],["&&"],["==","!="],["<=",">=","<",">"],["%"]]
+    while true {
+        let sign = ""
+        for x in signs[level] { if sign == "" && s.text[s.at..s.text.len()].starts_with(x) { sign = x.clone() } }
+        if sign == "" { return left }
+        s.at += sign.len()
+        let right = operation(mut s,n,level+1)
+        let yes = match sign { "||" => left != 0 || right != 0, "&&" => left != 0 && right != 0, "==" => left == right, "!=" => left != right, "<=" => left <= right, ">=" => left >= right, "<" => left < right, ">" => left > right, _ => false }
+        left = if sign == "%" { left%std.num.max(right,1) } else if yes { 1 } else { 0 }
+    }
+    left
+}
+
+test "plural rules are read like C" {
+    let slavic = "(n%10==1 && n%100!=11 ? 0 : n%10>=2 && n%10<=4 && (n%100<10 || n%100>=20) ? 1 : 2)"
+    assert pluralForm(slavic,1) == 0 && pluralForm(slavic,3) == 1 && pluralForm(slavic,12) == 2 && pluralForm(slavic,22) == 1
+    assert pluralForm("n != 1",1) == 0 && pluralForm("n != 1",0) == 1
+    assert pluralForm("0",5) == 0 && pluralForm("n > 1",1) == 0 && pluralForm("",2) == 1
+}
+
+// What the environment asks for. LANGUAGE lists several but does not count
+// when the locale itself is the untranslated one.
+// The names are the values of LC_ALL, LC_MESSAGES and LANG in that order.
+priv fn wantedLocales(names:Vec<str>,language:str) -> Vec<str> {
+    let main = ""
+    for x in names { if main == "" { main = x.clone() } }
+    let base = at(at(main.split("."),0).split("@"),0)
+    if base == "" || base == "C" || base == "POSIX" { return [] }
+    let out:Vec<str> = []
+    for x in language.split(":") { if x != "" { out.push(x.clone()) } }
+    out.push(main)
+    out
+}
+
+test "LANGUAGE only refines a locale that is set" {
+    assert wantedLocales(["","",""],"de:fr").len() == 0
+    assert wantedLocales(["","","C.UTF-8"],"de").len() == 0
+    assert wantedLocales(["","","pt_BR.UTF-8"],"") == ["pt_BR.UTF-8"]
+    assert wantedLocales(["","de_DE.UTF-8","fr_FR"],"es:it") == ["es","it","de_DE.UTF-8"]
+}
+
+test "damaged catalogs are ignored at once" {
+    let bad:Vec<u8> = [0xde,0x12,0x04,0x95,0,0,0,0,0xff,0xff,0xff,0xff,28,0,0,0,28,0,0,0,0,0,0,0,0,0,0,0,0]
+    assert readBook(bad.view_of()).texts.len() == 0
+    assert readBook([]).texts.len() == 0
+    assert pluralForm(std.text.repeat("(",5000),1) == 0 && pluralForm("n==99999999999999999999999 ? 1 : 0",3) == 0
+    let book = Book { plural:"5" }
+    book.texts.insert("{} minute","{} Minute\u{0}{} Minuten")
+    provide { Catalog.Loaded(book) } { assert amount(3,"{} minute","{} minutes") == "3 Minuten" }
+}
+
+// The languages to look for, most specific first: pt_BR.UTF-8 also means pt.
+priv fn languages(wanted:Vec<str>) -> Vec<str> {
+    let out:Vec<str> = []
+    for w in wanted {
+        let name = at(at(w.split("."),0).split("@"),0)
+        if name == "C" || name == "POSIX" { break }
+        if name == "" || name.contains("/") { continue }
+        out.push(name.clone())
+        if name.contains("_") { out.push(at(name.split("_"),0)) }
+    }
+    out
+}
+
+priv fn loadBook(dir:str,wanted:Vec<str>) -> Book needs { std.sys.Fs } {
+    for name in languages(wanted) {
+        if name.starts_with("en") { return Book {} }
+        let bytes = std.sys.Fs.read_regular_bounded("$dir/$name/LC_MESSAGES/blood-control.mo",8388608) ?? std.bytes.Bytes.new()
+        if bytes.len() > 28 { return readBook(bytes.view_of()) }
+    }
+    Book {}
+}
+
+pub service Catalog {
+    fn one(text:str) -> str
+    fn many(one:str,many:str,n:u64) -> str
+}
+
+pub layer Catalog.Loaded(book:view Book): Catalog {
+    fn one(text:str) -> str { at((book.texts.lookup(text) ?? text.clone()).split("\u{0}"),0) }
+    fn many(one:str,many:str,n:u64) -> str {
+        if book.texts.lookup(one) is .Some(all) { 
+            let forms = all.split("\u{0}")
+            return forms[std.num.min(pluralForm(book.plural,n),forms.len()-1)].clone()
+        }
+        if n == 1 { one.clone() } else { many.clone() }
+    }
+}
+
+priv fn translated(text:str) -> str needs { Catalog } { if text == "" { "" } else { Catalog.one(text) } }
+priv fn amount(n:u64,one:str,many:str) -> str needs { Catalog } { Catalog.many(one,many,n).replace("{}","$n") }

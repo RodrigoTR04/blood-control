@@ -138,32 +138,6 @@ test "process names come from the executable, not the truncated comm" {
     assert displayName("app","/opt/app (deleted)",[]) == "app"
 }
 
-priv fn notice(mut buf:Vec<u8>,id:u8,mask:u64,name:str) {
-    let size = (name.len()/16+1)*16
-    for b in [id,0,0,0] { buf.push(b) }
-    for shift in [0u64,8,16,24] { buf.push(((mask >> shift) & 255).to_u8()) }
-    for b in [0u8,0,0,0,size.to_u8(),0,0,0] { buf.push(b) }
-    for i in 0..size { buf.push(if i < name.len() { name.byte(i) } else { 0 }) }
-}
-
-test "only desktop entries, overflows and lost directories cause a new scan" {
-    let quiet:Vec<u8> = []
-    notice(mut quiet,1,256,"README.txt")
-    notice(mut quiet,1,2,".demo.desktop.swp")
-    assert !readNotices(quiet.view_of(),quiet.len()).changed
-    let entry = quiet.clone()
-    notice(mut entry,1,8,"org.example.New.desktop")
-    assert readNotices(entry.view_of(),entry.len()).changed
-    assert !readNotices(entry.view_of(),entry.len()-1).changed
-    let lost:Vec<u8> = []
-    notice(mut lost,7,32768,"")
-    let out = readNotices(lost.view_of(),lost.len())
-    assert out.changed && out.gone.len() == 1 && out.gone[0] == 7
-    let overflow:Vec<u8> = []
-    notice(mut overflow,255,16384,"")
-    assert readNotices(overflow.view_of(),overflow.len()).changed
-}
-
 test "the process list leaves out its root and kernel threads" {
     let rows:Vec<Row> = [
         Row { id:"1",name:"systemd",pid:1 }

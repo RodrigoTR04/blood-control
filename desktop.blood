@@ -159,6 +159,13 @@ priv fn parseEntry(id:str,data:str,path:Vec<str>) -> Option<Launcher> needs { st
     .Some(out)
 }
 
+// Text of a regular file up to a size. Anything else reads as empty, and a pipe
+// or device never keeps the reader waiting.
+priv fn boundedText(path:str,most:u64) -> str needs { std.sys.Fs } {
+    let b = std.sys.Fs.read_regular_bounded(path,most) ?? std.bytes.Bytes.new()
+    std.text.from_utf8_lossy(b.view_of())
+}
+
 // Entries in earlier directories win, so the user's own come first.
 priv fn installedApps(env:Environment) -> Launchers needs { std.sys.Fs } {
     let found = Launchers {}
@@ -167,7 +174,7 @@ priv fn installedApps(env:Environment) -> Launchers needs { std.sys.Fs } {
             if !file.ends_with(".desktop") { continue }
             let id = file[0..file.len()-8].clone()
             if found.apps.contains(id) || id == "guake-prefs" || id == "org.codeberg.dnkl.foot-server" || id == "org.codeberg.dnkl.footclient" { continue }
-            if parseEntry(id,std.sys.Fs.read_text("$root/applications/$file") ?? "",env.path) is .Some(app) {
+            if parseEntry(id,boundedText("$root/applications/$file",1048576),env.path) is .Some(app) {
                 if app.exec != "" {
                     let same = found.byPath.remove(app.exec) ?? []
                     same.push(id.clone())
@@ -503,84 +510,32 @@ priv fn environment() -> Environment needs { std.sys.Env } {
 
 // ---- noticing new, changed and removed entries
 
-@derive(Copy)
-priv struct Watched {
-    id:i32
-    dir:u64
-}
-
-// The descriptor is opened once and lives as long as the program. Directories
-// that are missing at first are watched as soon as they appear.
+// When the desktop entries last changed. Directories tell about new, removed and
+// replaced entries with every sample. Entries edited in place are looked at
+// every few seconds.
 priv struct Watch {
-    fd:i32 = -1
-    tried:bool = false
-    dirs:Vec<Watched> = []
+    times:Vec<i64> = []
+    looked:u64 = 0
+    entries:Vec<i64> = []
 }
 
-priv struct Notice {
-    changed:bool = false
-    gone:Vec<i32> = []
-}
+priv fn changedAt(path:str) -> i64 needs { std.sys.Fs } { try { std.sys.Fs.stat(path)?.modified.ns } catch { std.sys.IoError { .. } => -1 } }
 
-// Events are a descriptor, a mask, a cookie and a NUL-padded name, each number
-// in native byte order. Only names of desktop entries matter, so editors'
-// temporary files cause no work.
-priv fn readNotices(buf:[u8],count:u64) -> Notice {
-    let out = Notice {}
-    let at:u64 = 0
-    while at+16 <= count {
-        let mask = word(buf,at+4)
-        let size = word(buf,at+12)
-        if at+16+size > count { break }
-        if (mask & 16384) != 0 { out.changed = true }
-        if (mask & 32768) != 0 {
-            out.changed = true
-            out.gone.push(word(buf,at).to_i32())
-        }
-        let end = at+16
-        while end < at+16+size && buf[end] != 0 { end += 1 }
-        if (std.text.from_utf8_slice(buf[at+16..end]) ?? "").ends_with(".desktop") { out.changed = true }
-        at += 16+size
-    }
-    out
-}
-
-priv fn word(buf:[u8],at:u64) -> u64 { buf[at].to_u64()+(buf[at+1].to_u64() << 8)+(buf[at+2].to_u64() << 16)+(buf[at+3].to_u64() << 24) }
-
-priv fn entriesChanged(mut s:Sample) -> bool needs { std.sys.Fs,Linux } {
-    let changed = false
-    if !s.watch.tried {
-        s.watch.tried = true
-        // Non-blocking, closed in child processes.
-        s.watch.fd = Linux.watcher(526336)
-    }
-    if s.watch.fd < 0 { return true }
-    let buf = std.bytes.of_str(std.text.repeat(" ",16384))
-    while true {
-        let count = Linux.receive(s.watch.fd,mut buf)
-        if count <= 0 { break }
-        let notice = readNotices(buf.view_of(),count.to_u64())
-        changed = changed || notice.changed
-        s.watch.dirs = [w for w in s.watch.dirs if !notice.gone.contains(w.id)]
-    }
-    for i in 0..s.environment.dataDirs.len() {
-        let known = false
-        for w in s.watch.dirs { if w.dir == i { known = true } }
-        let dir = "${s.environment.dataDirs[i]}/applications"
-        if known || !(std.sys.Fs.exists(dir) ?? false) { continue }
-        provide { std.mem.Arena } {
-            // Create, delete, modify, move and close after writing.
-            let id = Linux.watch(s.watch.fd,cstr(dir),16778186)
-            if id >= 0 {
-                s.watch.dirs.push(Watched { id:id,dir:i })
-                changed = true
-            }
-        }
+priv fn entriesChanged(mut s:Sample) -> bool needs { std.sys.Fs } {
+    let times = [changedAt("$dir/applications") for dir in s.environment.dataDirs]
+    let changed = times != s.watch.times
+    s.watch.times = move times
+    if changed || diff(s.stamp,s.watch.looked) >= 5000 {
+        s.watch.looked = s.stamp
+        let entries:Vec<i64> = []
+        for dir in s.environment.dataDirs { for name in files("$dir/applications") { if name.ends_with(".desktop") { entries.push(changedAt("$dir/applications/$name")) } } }
+        changed = changed || entries != s.watch.entries
+        s.watch.entries = move entries
     }
     changed
 }
 
-priv fn launchers(mut s:Sample) needs { std.sys.Fs,Linux } {
+priv fn launchers(mut s:Sample) needs { std.sys.Fs } {
     if !entriesChanged(mut s) && s.launchers.stamp != 0 { return }
     s.launchers = installedApps(s.environment)
     s.launchers.stamp = std.num.max(s.stamp,1)

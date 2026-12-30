@@ -101,10 +101,7 @@ priv fn batteryHistory(model:str,x:u64) -> Vec<u64> needs { std.sys.Fs,std.sys.C
     []
 }
 
-priv fn desktopInfo() -> str needs { std.sys.Env,std.sys.Process,std.sys.Fs } {
-    let desktop = std.sys.Env.var("XDG_CURRENT_DESKTOP") ?? ""
-    let session = std.sys.Env.var("XDG_SESSION_TYPE") ?? ""
-    let vt = std.sys.Env.var("XDG_VTNR") ?? ""
+priv fn desktopInfo(desktop:str,session:str,vt:str) -> str needs { std.sys.Process,std.sys.Fs } {
     let info = "\n#Desktop"
     let version = if desktop.contains("KDE") { command("plasmashell",["--version"]) } else if desktop.contains("GNOME") { command("gnome-shell",["--version"]) } else { "" }
     fact(mut info,"Name",desktop)

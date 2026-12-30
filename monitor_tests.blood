@@ -49,8 +49,8 @@ test "GPU metrics use independent utilization and memory counters" {
 test "histories stay bounded and follow a device across list reordering" {
     let h:Vec<u64> = []
     for i in 0..120 { history(mut h,i,60) }
-    assert h.len() == 60
-    assert h[0] == 60
+    assert h.len() == 61
+    assert h[0] == 59
     let s = Sample {}
     let m = Meter { key:"x",title:"",model:"",label:"",subtitle:"",stats:"",color:"#123456",limit:0 }
     record(mut s,m.clone(),100,200)
