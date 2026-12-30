@@ -103,6 +103,10 @@ priv extern service Gtk {
     fn cellPos(li:u64) -> u32 = "gtk_list_item_get_position"
 
     fn title(w:u64,t:std.ffi.CStr) = "gtk_window_set_title"
+    fn surface(w:u64) -> u64 = "gtk_native_get_surface"
+    fn decorate(surface:u64,on:i32) = "gdk_toplevel_set_decorated"
+    fn advertises(display:u64,global:std.ffi.CStr) -> i32 = "gdk_wayland_display_query_registry"
+    fn typeName(o:u64) -> std.ffi.CStr = "g_type_name_from_instance"
     fn adwWindow() -> u64 = "adw_window_new"
     fn adwContent(w:u64,c:u64) = "adw_window_set_content"
     fn breakpoint(cond:u64) -> u64 = "adw_breakpoint_new"

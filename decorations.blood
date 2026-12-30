@@ -1,0 +1,69 @@
+namespace control
+
+// Who draws the title bar. libadwaita windows always bring their own buttons,
+// which ignores desktops whose window manager draws them. Asking the display
+// server for its title bar brings back the user's theme, buttons and actions.
+@derive(Copy)
+priv enum TitleBar { Desktop, Window }
+
+// Wayland compositors announce that they can decorate windows. On X11 window
+// managers always can, but GNOME and its relatives expect applications to
+// place the buttons inside the window.
+priv fn desktopDecorates(display:str,announced:bool,desktop:str) -> bool {
+    if display == "GdkWaylandDisplay" { return announced }
+    if display != "GdkX11Display" || desktop == "" { return false }
+    for name in desktop.split(":") {
+        if name == "GNOME" || name == "GNOME-Classic" || name == "Unity" || name == "Pantheon" || name == "COSMIC" { return false }
+    }
+    true
+}
+
+// Preference: 0 follows the desktop, 1 asks for its title bar, 2 keeps the
+// buttons in the window. A title bar the desktop cannot draw is never chosen,
+// because the window would be left without any buttons.
+priv fn titleBar(preference:u64,display:str,announced:bool,desktop:str) -> TitleBar {
+    let able = if display == "GdkX11Display" { true } else { announced }
+    if preference == 2 || !able { return .Window }
+    if preference == 1 || desktopDecorates(display,announced,desktop) { .Desktop } else { .Window }
+}
+
+priv fn displayKind() -> str needs { Gtk } { Gtk.typeName(Gtk.display()).to_str() ?? "" }
+
+priv fn announcesDecorations(kind:str) -> bool needs { Gtk } {
+    kind == "GdkWaylandDisplay" && Gtk.advertises(Gtk.display(),c"org_kde_kwin_server_decoration_manager") != 0
+}
+
+priv fn applyTitleBar(win:u64,choice:TitleBar) needs { Gtk } {
+    let surface = Gtk.surface(win)
+    if surface == 0 { return }
+    let native = choice is .Desktop
+    Gtk.decorate(surface,if native { 1 } else { 0 })
+    // The desktop also supplies the frame, so drop the window's own shadow
+    // and rounded corners.
+    if native { Gtk.style(win,c"native-frame") } else { Gtk.unstyle(win,c"native-frame") }
+}
+
+// Buttons follow the desktop's layout, which may put some on the left. Only
+// the header bar at that edge of the window may show them.
+priv fn placeButtons(side:u64,main:u64,sideShown:bool,compact:bool,choice:TitleBar) needs { Gtk } {
+    let own = choice is .Window
+    Gtk.startButtons(side,if own && sideShown { 1 } else { 0 })
+    Gtk.endButtons(side,if own && compact { 1 } else { 0 })
+    Gtk.startButtons(main,if own && !sideShown { 1 } else { 0 })
+    Gtk.endButtons(main,if own { 1 } else { 0 })
+}
+
+test "the desktop's title bar is used wherever it can be drawn" {
+    assert titleBar(0,"GdkWaylandDisplay",true,"KDE") is .Desktop
+    assert titleBar(0,"GdkWaylandDisplay",false,"GNOME") is .Window
+    assert titleBar(0,"GdkX11Display",false,"XFCE") is .Desktop
+    assert titleBar(0,"GdkX11Display",false,"ubuntu:GNOME") is .Window
+    assert titleBar(0,"GdkX11Display",false,"") is .Window
+    assert titleBar(0,"GdkBroadwayDisplay",false,"KDE") is .Window
+}
+
+test "the preference overrides the desktop but never removes every button" {
+    assert titleBar(2,"GdkWaylandDisplay",true,"KDE") is .Window
+    assert titleBar(1,"GdkX11Display",false,"GNOME") is .Desktop
+    assert titleBar(1,"GdkWaylandDisplay",false,"GNOME") is .Window
+}
