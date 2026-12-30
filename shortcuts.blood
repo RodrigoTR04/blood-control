@@ -50,7 +50,7 @@ priv fn aboutApp(win:u64) needs { Gtk } {
     let d = Gtk.about()
     Gtk.aboutName(d,c"Mission Center")
     Gtk.aboutIcon(d,c"io.missioncenter.Blood")
-    Gtk.aboutVersion(d,c"0.1.0")
+    Gtk.aboutVersion(d,c"0.0.1")
     Gtk.aboutBy(d,c"Based on Mission Center by the Mission Center Developers")
     Gtk.aboutText(d,c"Monitor system resources, processes and services. An independent port written in Blood.")
     Gtk.aboutSite(d,c"https://missioncenter.io/")
