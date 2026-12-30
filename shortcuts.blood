@@ -10,6 +10,7 @@ priv fn shortcuts(win:u64) needs { Gtk,std.mem.Arena } {
     let keys = ["F10","<Control>q","<Control>comma","<Control>question","<Control>1","<Control>2","<Control>3","<Control>a","F9","<Control>c","<Control>m","<Control>f","<Control>l","<Control>e","<Control>x","<Control>i","<Control>s","<Control>r","F1","F2","F3","F4","F5","F6","F7","F8"]
     for i in 0..keys.len() { bindKey(win,keys[i],i+1) }
     bindKey(win,"Menu",27)
+    bindKey(win,"<Control>u",31)
     bindKey(win,"<Shift>F10",27)
     bindKey(win,"<Control>w",2)
     bindKey(win,"<Control>t",9)
@@ -23,7 +24,7 @@ priv fn invert(w:u64) needs { Gtk } { Gtk.set(w,1-Gtk.active(w)) }
 priv fn help(win:u64) needs { Gtk,std.mem.Arena } {
     let content = Gtk.box_new(1,18)
     let sections:Vec<Vec<str>> = [
-        ["General","Performance","Ctrl+1","Apps","Ctrl+2","Services","Ctrl+3","Preferences","Ctrl+,","System Information","Ctrl+A","Keyboard Shortcuts","Ctrl+?","Main Menu","F10","Pause Updates","Hold Ctrl","Quit","Ctrl+Q"],
+        ["General","Performance","Ctrl+1","Apps","Ctrl+2","Services","Ctrl+3","Usage Log","Ctrl+U","Preferences","Ctrl+,","System Information","Ctrl+A","Keyboard Shortcuts","Ctrl+?","Main Menu","F10","Pause Updates","Hold Ctrl","Quit","Ctrl+Q"],
         ["Performance","CPU","F1","Memory","F2","Drive","F3","Network","F4","GPU","F5","NPU","F6","Fan","F7","Battery","F8","Toggle Sidebar","F9","Summary","Ctrl+M","Copy","Ctrl+C"],
         ["Apps & Services","Search","Ctrl+F","Details","Ctrl+I","Collapse All","Ctrl+L","Stop","Ctrl+E","Force Stop","Ctrl+X","Start Service","Ctrl+S","Restart Service","Ctrl+R"]
     ]

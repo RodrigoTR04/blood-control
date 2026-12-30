@@ -23,6 +23,7 @@ The snapshot option samples twice and prints a summary, including the running ap
 - **Services** lists user and system services, sockets and mounts from systemd, or OpenRC services, with their processes nested below. The buttons above the table filter by state.
 - Right-click a graph to change what the CPU, memory and GPU pages plot. Drives with SMART support show their attributes through UDisks. If a drive cannot be ejected, a dialog lists the programs that keep it busy.
 - Click a column title to sort. Drag it to reorder. **View** switches the tree and picks columns. Right-click a row for every action, double-click it for details.
+- **Usage Log** in the main menu (Ctrl+U) shows what used the most CPU, memory, drive, network, GPU and GPU memory over the last hour to 30 days, with a chart, the heaviest applications and programs, and the busiest moments with their culprit. Recording is off until you turn it on there or in Preferences, Usage Log.
 - **Summary View** in the main menu shrinks the window to the device list. Hold Ctrl to pause updates. The menu lists the other shortcuts.
 
 Preferences are stored under `$XDG_CONFIG_HOME/blood-control` or `~/.config/blood-control`.
@@ -36,6 +37,28 @@ Drive, network and battery details come from UDisks, NetworkManager and UPower o
 For more readings install NetHogs, iproute2, iw, lsblk, smartctl and vendor tools such as nvidia-smi. Without NetHogs, per-process network usage comes from TCP socket counters and misses UDP and short connections. Access restrictions can hide readings, particularly SMART reports and other users' I/O. The application never invokes sudo.
 
 Service states refresh every four seconds, because listing units is expensive for systemd itself.
+
+## Usage log
+
+While Mission Center is open and recording is on, every interval of 10 seconds to 5 minutes adds one entry for the whole system and one for each of the five heaviest users of every resource. Applications count with all the processes they started. Other programs are grouped by name. CPU, drive, network and GPU values are averages over the interval, memory is its highest value. Encrypted, logical and RAID volumes as well as virtual networks are left out of the system totals, because their drives and interfaces already count. A process that belongs to two applications counts in both. Consumers that were never among the heaviest are missing, so totals are a lower bound.
+
+**Export** in the log writes the selected time range as CSV or JSON with the same fields:
+
+| Field | Meaning |
+|---|---|
+| `time`, `seconds` | End of the interval in ISO 8601 with offset, and its length |
+| `kind` | `system`, `app` or `process` |
+| `name`, `id` | Display name, and the desktop ID or program name |
+| `processes`, `pid` | How many processes, and the main or heaviest one |
+| `cpu_percent`, `cpu_peak_percent` | Share of all processors together |
+| `memory_bytes` | For the system what is not available, otherwise with shared files divided between the processes using them |
+| `swap_bytes` | Swapped-out memory |
+| `drive_bytes_per_second`, `network_bytes_per_second` | Reads plus writes, and received plus sent |
+| `gpu_percent`, `gpu_memory_bytes` | Graphics load and memory |
+
+The log is one CSV file per day in `$XDG_STATE_HOME/blood-control/usage` or `~/.local/state/blood-control/usage`, readable only by you and with times in Unix seconds. While recording, files of days beyond the chosen limit are deleted. If two windows are open, only the first one records.
+
+In CSV exports, names that start like a formula begin with an apostrophe, so that spreadsheets treat them as text.
 
 ## Code layout
 

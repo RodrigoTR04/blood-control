@@ -146,7 +146,7 @@ priv fn networks(mut s: Sample) needs { std.sys.Fs,std.sys.Process } {
             s.adapters.insert(id.clone(),if adapter == "" { id.clone() } else { adapter.clone() })
         }
         let capacity = if s.options.dynamic || speed.starts_with("-") { 0 } else { number(speed)*125000 }
-        record(mut s,Meter { category:category.clone(),key:"net-$id",title:"${if kind == "Other" { "Network" } else { kind.clone() }} · $id",model:s.adapters.lookup(id) ?? id.clone(),color:"#c061cb",subtitle:"↓ ${units(rx,unit)}/s",label:withTemp("↑ ${units(tx,unit)}/s",temp),stats:info.clone(),extra:"Send",limit:capacity },rx,tx)
+        record(mut s,Meter { category:category.clone(),physical:std.sys.Fs.exists("$p/device") ?? false,key:"net-$id",title:"${if kind == "Other" { "Network" } else { kind.clone() }} · $id",model:s.adapters.lookup(id) ?? id.clone(),color:"#c061cb",subtitle:"↓ ${units(rx,unit)}/s",label:withTemp("↑ ${units(tx,unit)}/s",temp),stats:info.clone(),extra:"Send",limit:capacity },rx,tx)
     }
 }
 
