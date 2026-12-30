@@ -29,6 +29,7 @@ fi
 if ! matches "$library" "$dir/lib/libwgpu_native.so" || ! [ -f "$dir/include/webgpu/wgpu.h" ]; then
 	if ! matches "$sum" "$file"; then
 		echo "Downloading wgpu-native $version" >&2
+		trap 'rm -f "$file.$$"' EXIT
 		curl -fsSL --proto '=https' --retry 3 -o "$file.$$" "https://github.com/gfx-rs/wgpu-native/releases/download/$version/wgpu-linux-$arch-release.zip"
 		matches "$sum" "$file.$$" || { echo "error: wgpu-native does not match its checksum" >&2; exit 1; }
 		mv "$file.$$" "$file"

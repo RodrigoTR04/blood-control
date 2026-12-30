@@ -168,7 +168,7 @@ priv fn themeChain(name:str,roots:Vec<str>) -> Vec<str> needs { std.sys.Fs } {
     while at < next.len() && out.len() < 12 {
         let theme = next[at].clone()
         at += 1
-        if theme == "" || theme == "hicolor" || out.contains(theme) { continue }
+        if theme == "" || theme == "hicolor" || theme.contains("/") || theme.starts_with(".") || out.contains(theme) { continue }
         out.push(theme.clone())
         for root in roots {
             let index = smallText("$root/$theme/index.theme")

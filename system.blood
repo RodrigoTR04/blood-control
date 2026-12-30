@@ -106,9 +106,12 @@ priv fn scanDay(mut s:Scan,year:i64) -> Option<i64> {
     if peek(s) == 'M' {
         s.at += 1
         let month = scanNumber(mut s)
+        if peek(s) != '.' { return .None }
         s.at += 1
         let week = scanNumber(mut s)
+        if peek(s) != '.' { return .None }
         s.at += 1
+        if !digit(peek(s)) { return .None }
         let weekday = scanNumber(mut s)
         if month < 1 || month > 12 || week < 1 || week > 5 || weekday > 6 { return .None }
         let start = daysFrom(year,month,1)
@@ -122,7 +125,7 @@ priv fn scanDay(mut s:Scan,year:i64) -> Option<i64> {
         if julian { s.at += 1 }
         if !digit(peek(s)) { return .None }
         let n = scanNumber(mut s)
-        if n > 366 { return .None }
+        if n > 365 && !julian || julian && (n < 1 || n > 365) { return .None }
         day = first+n-(if julian { 1 } else { 0 })
         if julian && n >= 60 && daysFrom(year,3,1)-daysFrom(year,2,1) == 29 { day += 1 }
     }
@@ -137,6 +140,8 @@ priv fn scanDay(mut s:Scan,year:i64) -> Option<i64> {
 priv fn posixOffset(rule:str,time:i64) -> Option<i64> {
     let s = Scan { text:rule.clone() }
     if rule == "" || !scanName(mut s) { return .None }
+    // A name alone is no rule.
+    if !digit(peek(s)) && peek(s) != '-' && peek(s) != '+' { return .None }
     let standard = 0-scanTime(mut s)
     if s.at >= rule.len() || !scanName(mut s) { return .Some(standard) }
     let summer = standard+3600
@@ -234,6 +239,9 @@ test "time zones follow their rules beyond the table" {
     // Rules that make no sense count as standard time.
     assert posixOffset("CET-1CEST",1782900000) == .Some(3600) && posixOffset("CET-1CEST,M3.5.0",1782900000) == .Some(3600)
     assert posixOffset("CET-1CEST,M99.5.0,M10.5.0",1782900000) == .Some(3600)
+    assert posixOffset("CET-1CEST,M3-5-0,M10.5.0",1782900000) == .Some(3600)
+    assert posixOffset("CET-1CEST,J0,J300",1782900000) == .Some(3600)
+    assert posixOffset("Foo/Bar",0) is .None
     let _ = posixOffset("X99999999999999999999",0)
     let m = momentAt(1798648200,0)
     assert m.offset == 0 && m.year == 2026

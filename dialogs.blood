@@ -197,7 +197,7 @@ priv fn factsDialog(mut v:ui.View<Msg>,key:str,title:str,text:str,k:Look) needs 
 
 priv fn keysDialog(mut v:ui.View<Msg>,k:Look) needs { Catalog } {
     let sections:Vec<Vec<str>> = [
-        ["General","Performance","Ctrl+1","Apps","Ctrl+2","Services","Ctrl+3","Usage Log","Ctrl+U","Preferences","Ctrl+,","System Information","Ctrl+A","Keyboard Shortcuts","Ctrl+?","Main Menu","F10","Pause Updates","Ctrl+P","Quit","Ctrl+Q"],
+        ["General","Performance","Ctrl+1/Alt+1","Apps","Ctrl+2/Alt+2","Services","Ctrl+3/Alt+3","Usage Log","Ctrl+U","Preferences","Ctrl+,","System Information","Ctrl+A","Keyboard Shortcuts","Ctrl+?","Main Menu","F10","Pause Updates","Ctrl+P","Quit","Ctrl+Q"],
         ["Performance","CPU","F1","Memory","F2","Drive","F3","Network","F4","GPU","F5","NPU","F6","Fan","F7","Battery","F8","Toggle Sidebar","F9","Summary","Ctrl+M","Copy","Ctrl+C"],
         ["Apps & Services","Search","Ctrl+F","Details","Ctrl+I","Collapse All","Ctrl+L","Stop","Ctrl+E","Force Stop","Ctrl+X","Start Service","Ctrl+S","Restart Service","Ctrl+R"]
     ]
@@ -209,8 +209,12 @@ priv fn keysDialog(mut v:ui.View<Msg>,k:Look) needs { Catalog } {
                     if i > 0 { v.rect("line",ui.Box { h:.Fixed(1.0),style:v.style(ui.Style { bg:.Some(ui.Color.over_srgb(k.card,k.text,0.07)) }) }) }
                     v.row("row",ui.Box { h:.Fixed(38.0),align:.Center,gap:5.0,pad:ui.Insets.xy(14.0,0.0) }) { mut v =>
                         wide(mut v,"t",translated(part[i*2+1]),13.0,0,k.text)
-                        for key in part[i*2+2].split("+") {
-                            v.row("k$key",ui.Box { w:.Hug,h:.Fixed(22.0),align:.Center,style:v.style(ui.Style { radius:5.0,pad:ui.Insets.xy(7.0,0.0),bg:.Some(ui.Color.over_srgb(k.card,k.text,0.12)) }) }) { mut v => say(mut v,"t",key,11.0,2,k.text) }
+                        let ways = part[i*2+2].split("/")
+                        for j in 0..ways.len() {
+                            if j > 0 { say(mut v,"or$j","/",12.0,0,k.dim) }
+                            for key in ways[j].split("+") {
+                                v.row("k$j$key",ui.Box { w:.Hug,h:.Fixed(22.0),align:.Center,style:v.style(ui.Style { radius:5.0,pad:ui.Insets.xy(7.0,0.0),bg:.Some(ui.Color.over_srgb(k.card,k.text,0.12)) }) }) { mut v => say(mut v,"t",key,11.0,2,k.text) }
+                            }
                         }
                     }
                 } }
@@ -246,7 +250,7 @@ priv struct Ask {
 priv fn askDialog(a:Ask,mut v:ui.View<Msg>,k:Look) needs { Catalog } {
     let size = v.vp()
     v.stack("ask",ui.Box { h:.Fill,style:v.style(ui.Style { overlay:true,bg:.Some(ui.Color.from_rgb(0u32,0.45)),fade_enter:true,fade_exit:true }) }) { mut v =>
-        v.key(ui.KeyIn.Escape,ui.Mods {},.Do("escape"))
+        overlayKeys(mut v)
         v.key(ui.KeyIn.Enter,ui.Mods {},.Do(if a.yes == "" { "no" } else { "yes" }))
         v.rect("beside",ui.Box { h:.Fill })
         v.col("center",ui.Box { h:.Fill,align:.Center,justify:.Center }) { mut v =>
@@ -334,6 +338,7 @@ priv struct SetupReply {
     code:i32 = -1
     errors:str = ""
     missing:bool = false
+    started:bool = true
 }
 
 priv fn setupSource(base:str,installation:bool) -> str { if installation { "$base/../libexec/blood-control/${setupName()}" } else { "$base/vendor/magpie/${setupName()}" } }
@@ -347,7 +352,7 @@ priv fn findSetup(base:str,installation:bool) -> Setup needs { std.sys.Fs } {
     let out = Setup {}
     for root in ["/usr/libexec","/usr/local/libexec"] {
         let path = "$root/blood-control/${setupName()}"
-        if std.sys.Fs.exists(path) ?? false { out.helper = path.clone() }
+        if out.helper == "" && (std.sys.Fs.exists(path) ?? false) { out.helper = path.clone() }
     }
     out.source = out.helper.clone()
     // An installation keeps the script beside itself, a checkout inside. Never
@@ -386,7 +391,7 @@ priv fn runSetup(args:Vec<str>,stop:std.sync.Channel<bool>) -> SetupReply needs 
     let cmd = std.sys.command(args[0])
     cmd.args = args.slice(1,args.len())
     let options = std.sys.SpawnOptions { stdin:.Null,stdout:.Null,stderr:.Capture,own_group:true,reset_sigpipe:true }
-    let child = std.sys.spawn_io(cmd,options) catch { std.sys.IoError { kind,.. } => { return SetupReply { missing:kind is .NotFound,errors:"pkexec could not be started." } } }
+    let child = std.sys.spawn_io(cmd,options) catch { std.sys.IoError { kind,.. } => { return SetupReply { missing:kind is .NotFound,started:false,errors:"pkexec could not be started." } } }
     let errors = ""
     while true {
         if stop.try_recv() is .Err(.Closed) {
@@ -437,7 +442,7 @@ priv fn finishSetup(mut u:Setup,r:SetupReply) -> (bool,str) needs { Catalog } {
             let brief = if u.reverting { "Revert Setup Script Failed" } else { "Setup Script Failed" }
             u.tone = "error"
             u.notice = "${translated(brief)}\n${r.errors}"
-            (true,brief)
+            (r.started,brief)
         }
     }
 }
@@ -463,7 +468,11 @@ priv fn setupDialog(d:Desk,mut v:ui.View<Msg>,k:Look) needs { Catalog } {
         v.row("bar",ui.Box { gap:8.0,align:.Center }) { mut v =>
             push(mut v,"wiki","external",translated("Open Wiki"),false,.Raised,k,true,.Do("wiki"))
             v.space()
-            if u.running { ui.kit.spinner(mut v,"busy",18.0,k.accent) }
+            // A password prompt can stay open for minutes. Dots that take turns
+            // need three frames a second, a spinner all that the display has.
+            if u.running { v.row("busy",ui.Box { w:.Hug,gap:4.0,align:.Center,pad:ui.Insets.xy(6.0,0.0) }) { mut v =>
+                for i in 0..3u64 { v.rect("dot$i",ui.Box { w:.Fixed(6.0),h:.Fixed(6.0),style:v.style(ui.Style { radius:3.0,bg:.Some(if d.beat%3 == i { k.accent } else { ui.Color.over_srgb(k.card,k.text,0.25) }) }) }) }
+            } }
             push(mut v,"close","",translated("Close"),false,.Raised,k,true,.Do("close"))
             push(mut v,"run","lock",translated("Run Additional Setup"),false,.Primary,k,ready && !u.running,.Do("setup-run"))
             push(mut v,"more","down","",false,.Primary,k,ready && !u.running,.Do("focus"))

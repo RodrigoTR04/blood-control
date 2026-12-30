@@ -105,6 +105,9 @@ priv struct Desk {
     revision:u64 = 0
     warned:str = ""
     wipe:bool = false
+    // Set until the recorder answers. Reports read before that are outdated.
+    wiping:bool = false
+    wipes:u64 = 0
     exported:Set<str> = Set.new()
     due:u64 = 0
     launchersAt:u64 = 0
@@ -114,6 +117,50 @@ priv struct Desk {
     opened:bool = false
     sheetAt:f32 = 0.0
     sheetMost:f32 = 0.0
+    rhythm:Rhythm = Rhythm {}
+    beat:u64 = 0
+}
+
+// Asking for the next frame right after one keeps animations at the pace of the
+// display, which holds the program back until it is ready. A hidden window or
+// some drivers do not hold it back. Then the steady clock of the window takes
+// over for a while instead of drawing as fast as possible.
+@derive(Copy)
+priv struct Rhythm {
+    at:u64 = 0
+    credit:u64 = 0
+    rest:u64 = 0
+}
+
+// Times are in nanoseconds. Allows 500 frames per second, and short bursts.
+priv fn mayTick(mut r:Rhythm,now:u64) -> bool {
+    r.credit = std.num.min(r.credit+diff(now,r.at),24000000)
+    r.at = now
+    if now < r.rest { return false }
+    if r.credit < 2000000 {
+        r.rest = now+500000000
+        return false
+    }
+    r.credit -= 2000000
+    true
+}
+
+test "animations follow the display but never run free" {
+    let r = Rhythm {}
+    let now:u64 = 1000000000
+    let missed:u64 = 0
+    for i in 0..720 {
+        now += 2777778
+        if !mayTick(mut r,now) { missed += 1 }
+    }
+    assert missed == 0
+    // Nothing holds the program back: ten seconds of asking every 0.1 ms.
+    let frames:u64 = 0
+    for i in 0..100000 {
+        now += 100000
+        if mayTick(mut r,now) { frames += 1 }
+    }
+    assert frames < 400
 }
 
 // Where the scrolling part of the open dialog is.
@@ -151,13 +198,25 @@ priv struct Reply {
 
 priv fn colourScheme() -> Reply needs { std.sys.Process } {
     let out = command("busctl",["--user","call","org.freedesktop.portal.Desktop","/org/freedesktop/portal/desktop","org.freedesktop.portal.Settings","Read","ss","org.freedesktop.appearance","color-scheme"])
-    let value = at(words(out),words(out).len()-1)
+    let value = schemeNumber(out)
     Reply { kind:"scheme",dark:value != "2" && value != "0",known:value == "0" || value == "1" || value == "2" }
 }
 
+// The answer ends with the number, like "v v u 1". It may also be empty.
+priv fn schemeNumber(answer:str) -> str {
+    let out = ""
+    for w in words(answer.trim()) { out = w.clone() }
+    out
+}
+
+test "an empty answer about the colour scheme is no answer" {
+    assert schemeNumber("v v u 1\n") == "1"
+    assert schemeNumber("") == "" && schemeNumber(" \n") == ""
+}
+
 // Other programs must not see the library path that this one was started with.
-priv fn launch(program:str,args:Vec<str>,library:str) -> bool needs { std.sys.Process,std.sys.Fs } {
-    if !installed(program) { return false }
+priv fn launch(program:str,args:Vec<str>,library:str,path:Vec<str>) -> bool needs { std.sys.Process,std.sys.Fs } {
+    if !installed(program,path) { return false }
     let cmd = std.sys.command("env")
     cmd.args = if library == "" { ["-u","LD_LIBRARY_PATH",program.clone()] } else { ["LD_LIBRARY_PATH=$library",program.clone()] }
     for a in args { cmd.args.push(a.clone()) }
@@ -167,7 +226,7 @@ priv fn launch(program:str,args:Vec<str>,library:str) -> bool needs { std.sys.Pr
     true
 }
 
-priv fn choreWorker(jobs:std.sync.Channel<Chore>,done:std.sync.Channel<Reply>,library:str) needs { std.sys.Fs,std.sys.Process,std.tasks.Tasks,Linux } {
+priv fn choreWorker(jobs:std.sync.Channel<Chore>,done:std.sync.Channel<Reply>,library:str,path:Vec<str>) needs { std.sys.Fs,std.sys.Process,std.tasks.Tasks,Linux } {
     while true {
         let job = jobs.recv() catch { std.sync.ChannelClosed { .. } => { return } }
         let reply = match job {
@@ -180,15 +239,15 @@ priv fn choreWorker(jobs:std.sync.Channel<Chore>,done:std.sync.Channel<Reply>,li
                 if wait { std.tasks.sleep(std.time.millis(300)) ?? () }
                 Reply { kind:"eject",key:m.key.clone(),ejection:ejectDisk(m) }
             }
-            .Act(r,verb,systemd) => Reply { kind:"act",text:act(r,verb,systemd) }
+            .Act(r,verb,systemd) => Reply { kind:"act",key:"${r.pid}",text:act(r,verb,systemd) }
             .Details(key,r,unit,systemd) => if unit { Reply { kind:"details",key:key.clone(),text:serviceFacts(r,systemd),more:serviceLogs(r,systemd) } } else { Reply { kind:"details",key:key.clone(),text:processFacts(r) } }
             .Open(address) => {
-                let _ = launch("xdg-open",[address.clone()],library)
+                let _ = launch("xdg-open",[address.clone()],library,path)
                 Reply {}
             }
             .Network(kind) => {
                 let panel = if kind == "Wireless" { "wifi" } else { "network" }
-                let ok = launch("systemsettings",["kcm_networkmanagement"],library) || launch("gnome-control-center",[panel.clone()],library) || launch("nm-connection-editor",[],library)
+                let ok = launch("systemsettings",["kcm_networkmanagement"],library,path) || launch("gnome-control-center",[panel.clone()],library,path) || launch("nm-connection-editor",[],library,path)
                 Reply { kind:"network",text:if ok { "" } else { "No supported network settings application was found." } }
             }
         }
@@ -439,6 +498,8 @@ priv fn atPoint(x:f32,y:f32) -> Anchor { Anchor { left:x,top:y,right:x,bottom:y 
 
 // Starts an action for a row, after asking when it can do harm.
 priv fn verb(mut d:Desk,name:str) needs { Catalog } {
+    // Nothing is selected where no table is shown.
+    if d.page == 0 && !(d.sheet is .Details) { return }
     let service = if d.sheet is .Details { d.details.service } else { d.page == 2 }
     let t = if service { d.services } else { d.tasks }
     let key = if d.sheet is .Details { d.details.key.clone() } else { t.selected.clone() }
@@ -469,6 +530,7 @@ priv fn confirmed(mut d:Desk,name:str) needs { Catalog,std.sys.Clock } {
 }
 
 priv fn openDetails(mut d:Desk) {
+    if d.page == 0 { return }
     let t = if d.page == 2 { d.services } else { d.tasks }
     let pos = position(t)
     if pos >= t.items.len() || t.items[pos].section { return }
@@ -769,6 +831,8 @@ priv fn perform(mut d:Desk,text:str,mut cmds:ui.Cmds<Msg>) needs { Catalog,Calen
             d.usage.report = Report {}
             d.usage.key = ""
             d.wipe = true
+            d.wiping = true
+            d.wipes += 1
         }
         "export" => {
             let now = wallSeconds()
@@ -849,6 +913,8 @@ priv fn react(mut d:Desk,m:Msg,mut cmds:ui.Cmds<Msg>) needs { Catalog,Calendar,s
             listDevices(mut d)
             arrange(mut d)
             d.force = true
+            // A new interval counts from now, not from the end of the old one.
+            if key == "interval" { d.due = d.now+pace_(d) }
         }
         .Page(p) => perform(mut d,"page $p",mut cmds)
         .Device(i) => if i < d.shown.len() {
@@ -929,7 +995,7 @@ priv fn savedNumber(saved:Map<str,str>,key:str,initial:u64) -> u64 { std.num.par
 // The Linux host ticks animations 120 times a second. A tick after every frame
 // leaves the pace to the display, however fast it is. Text for the clipboard
 // and new pictures also go to the window here.
-priv fn attend(mut r:ui.app.Runner<ui.app.Main,Msg>,mut d:Desk,fresh:Vec<Picture>) needs { ui.WindowHost } {
+priv fn attend(mut r:ui.app.Runner<ui.app.Main,Msg>,mut d:Desk,fresh:Vec<Picture>) needs { std.sys.Clock,ui.WindowHost } {
     let moved = false
     if r.find_slot(ui.app.MAIN) is .Some(ix) {
         let leased = r.take_slot(ix)
@@ -970,7 +1036,7 @@ priv fn attend(mut r:ui.app.Runner<ui.app.Main,Msg>,mut d:Desk,fresh:Vec<Picture
                 d.sheetMost = most
                 moved = true
             }
-            if slot.session.scene.wants_frame_now() { let _ = slot.sh.post_event(ui.engine.EV_TICK,0u32,0i32,0i32) }
+            if slot.session.scene.wants_frame_now() && mayTick(mut d.rhythm,std.sys.Clock.now()) { let _ = slot.sh.post_event(ui.engine.EV_TICK,0u32,0i32,0i32) }
             r.restore_slot(ix,move slot)
         }
     }
@@ -1053,12 +1119,13 @@ priv fn desktop(move s:Sample,nv:u64,base:str) needs { ui.WindowHost,Catalog,Cal
     let config = d.config.clone()
     let library = std.sys.Env.var("BLOOD_CONTROL_LIBRARY_PATH") ?? ""
     let dirs = d.s.environment.dataDirs.clone()
+    let path = d.s.environment.path.clone()
     let logDir = d.usageDir.clone()
     scope {
         let a = fork { sampler(samples,sampled,nv) }
         let b = fork { lister(requests,listed_,systemd) }
         let c = fork { analyst(analyses,analysed) }
-        let e = fork { choreWorker(chores,replies,library) }
+        let e = fork { choreWorker(chores,replies,library,path) }
         let f = fork { monitorTraffic(rates,again) }
         let g = fork { recorder(logDir,notes,noted) }
         let h = fork { setupWorker(setups,setupDone,stop) }
@@ -1088,6 +1155,10 @@ priv fn desktop(move s:Sample,nv:u64,base:str) needs { ui.WindowHost,Catalog,Cal
             }
             if d.toast != "" && clock >= d.toastUntil {
                 d.toast = ""
+                dirty = true
+            }
+            if d.setup.running && d.sheet is .Setup && clock/330 != d.beat {
+                d.beat = clock/330
                 dirty = true
             }
             // Pictures in the colour of the theme.
@@ -1131,6 +1202,7 @@ priv fn desktop(move s:Sample,nv:u64,base:str) needs { ui.WindowHost,Catalog,Cal
             if d.wipe && notes.try_send(Note { wipe:true }) is .Ok(_) { d.wipe = false }
             if noted.try_recv() is .Ok(n) {
                 if n.wiped is .Some(all) {
+                    d.wiping = false
                     notify(mut d,if all { "Usage log deleted" } else { "Some records could not be deleted." })
                     dirty = true
                 }
@@ -1205,7 +1277,7 @@ priv fn desktop(move s:Sample,nv:u64,base:str) needs { ui.WindowHost,Catalog,Cal
                 loading = false
                 for p in x { fresh.push(p.clone()) }
             }
-            pending = d.sampling || loading || d.usage.busy != "" || d.chores.len() > 0 || d.wipe
+            pending = d.sampling || loading || d.usage.busy != "" || d.chores.len() > 0 || d.wiping
             // Answers are looked for often only while some are expected soon.
             let soon = std.num.max(diff(d.due,std.sys.Clock.now()/1000000),1)
             r.set_idle_wait_ms(std.num.min(if pending { 15 } else if d.setup.running || d.listing || busy { 60 } else { 250 },soon))
@@ -1267,6 +1339,8 @@ priv fn finished(mut d:Desk,x:Reply) needs { Catalog,std.sys.Fs,std.sys.Clock } 
         "scheme" => if x.known { d.systemDark = x.dark }
         "act" => {
             notify(mut d,if x.text == "" { "Done" } else { x.text.clone() })
+            // What could not be ended can be tried again.
+            if !x.text.starts_with("Force stopped") { let _ = d.killed.remove(std.num.parse_u64(x.key) ?? 0) }
             d.force = true
             d.unitsAt = 0
             d.wantFiles = true
@@ -1282,7 +1356,7 @@ priv fn finished(mut d:Desk,x:Reply) needs { Catalog,std.sys.Fs,std.sys.Clock } 
         }
         "smart" => {
             d.working = false
-            if x.text == "" { d.ask = .Some(Ask { title:translated("Failed To Get SMART Data"),text:"There was a problem fetching SMART data. Try running from the command line to get more information.\n\nsudo smartctl -a /dev/${if x.key.len() > 5 { x.key[5..x.key.len()].clone() } else { "" }}" }) }
+            if x.text == "" { d.ask = .Some(Ask { title:translated("Failed To Get SMART Data"),text:"There was a problem fetching SMART data. Try running from the command line to get more information.\n\nsudo smartctl -a /dev/${if x.key.starts_with("disk-") { x.key[5..x.key.len()].clone() } else { "" }}" }) }
             else {
                 d.factsTitle = "Smart Data"
                 d.facts = x.text.clone()
@@ -1306,18 +1380,25 @@ priv fn finished(mut d:Desk,x:Reply) needs { Catalog,std.sys.Fs,std.sys.Clock } 
     }
 }
 
-priv fn usageKey(d:Desk,now:u64) -> str {
+priv fn usageKey(u:UsageView,revision:u64,wipes:u64,log:u64,now:u64) -> str {
     // Short ranges follow every entry. Reading weeks again and again would
     // cost more than the few new entries are worth.
-    let fresh = if d.usage.range < 2 { "${d.revision}" } else if d.usage.range == 2 { "m${now/60}" } else { "f${now/300}" }
-    "${d.usage.metric} ${d.usage.range} $fresh ${pref(d,"log")}"
+    let fresh = if u.range < 2 { "$revision" } else if u.range == 2 { "m${now/60}" } else { "f${now/300}" }
+    "${u.metric} ${u.range} $fresh $log $wipes"
+}
+
+test "a deleted log never comes back in a long report" {
+    for range in 0..5u64 {
+        let u = UsageView { range:range }
+        assert usageKey(u,1,0,1,1000) != usageKey(u,1,1,1,1000)
+    }
 }
 
 priv fn usageWork(mut d:Desk,jobs:std.sync.Channel<UsageJob>,done:std.sync.Channel<UsageResult>,mut dirty:bool) needs { Catalog,std.sys.Clock } {
     let open = d.sheet is .Usage
     if !open && d.usage.busy == "" && d.usage.exporting.len() == 0 { return }
     let now = wallSeconds()
-    let key = usageKey(d,now)
+    let key = usageKey(d.usage,d.revision,d.wipes,pref(d,"log"),now)
     if d.usage.busy != "" && done.try_recv() is .Ok(x) {
         d.usage.busy = ""
         dirty = true
@@ -1332,7 +1413,7 @@ priv fn usageWork(mut d:Desk,jobs:std.sync.Channel<UsageJob>,done:std.sync.Chann
     if d.usage.busy != "" { return }
     let job = UsageJob {}
     if d.usage.exporting.len() > 0 { job = d.usage.exporting.remove(0) ?? UsageJob {} }
-    else if open && key != d.usage.key { job = UsageJob { key:key.clone(),dir:d.usageDir.clone(),metric:d.usage.metric,span:usageSpans()[d.usage.range],until:now } }
+    else if open && !d.wiping && key != d.usage.key { job = UsageJob { key:key.clone(),dir:d.usageDir.clone(),metric:d.usage.metric,span:usageSpans()[d.usage.range],until:now } }
     if job.dir == "" { return }
     let name = if job.path == "" { job.key.clone() } else { "export" }
     if jobs.try_send(move job) is .Ok(_) { d.usage.busy = name.clone() }

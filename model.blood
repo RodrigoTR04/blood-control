@@ -544,7 +544,9 @@ priv fn setupResult(code:i32) -> SetupResult {
     match code { 0 => .Done, 3 => .Partly, 126 => .Dismissed, 127 => .Refused, _ => .Failed }
 }
 
-priv fn installed(program:str) -> bool needs { std.sys.Fs } {
+// Looks where the shell would, and where system tools are kept.
+priv fn installed(program:str,path:Vec<str>) -> bool needs { std.sys.Fs } {
+    for dir in path { if dir.starts_with("/") && (std.sys.Fs.exists("$dir/$program") ?? false) { return true } }
     for dir in ["/usr/local/sbin","/usr/local/bin","/usr/sbin","/usr/bin","/sbin","/bin"] { if std.sys.Fs.exists("$dir/$program") ?? false { return true } }
     false
 }
@@ -564,8 +566,8 @@ priv fn setupStates(s:Sample) -> Vec<str> needs { std.sys.Fs } {
     let network = s.trafficStamp > 0 && diff(s.stamp,s.trafficStamp) < 15000
     let out:Vec<str> = []
     for on in [temperature,power,network,fan] { out.push(if on { "Available" } else { "Not available" }) }
-    if !network && !installed("nethogs") { out[2] = "NetHogs is not installed" }
-    if !fan && !installed("sensors-detect") { out[3] = "lm-sensors is not installed" }
+    if !network && !installed("nethogs",s.environment.path) { out[2] = "NetHogs is not installed" }
+    if !fan && !installed("sensors-detect",s.environment.path) { out[3] = "lm-sensors is not installed" }
     out
 }
 
