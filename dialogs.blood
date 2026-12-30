@@ -223,7 +223,7 @@ priv fn keysDialog(mut v:ui.View<Msg>,k:Look) needs { Catalog } {
     },|mut _v| {})
 }
 
-priv fn version() -> str { "0.0.2" }
+priv fn version() -> str { "0.0.3" }
 
 priv fn aboutDialog(mut v:ui.View<Msg>,k:Look) needs { Catalog } {
     sheet(mut v,"about",translated("About"),400.0,520.0,false,false,k,|mut v| {
