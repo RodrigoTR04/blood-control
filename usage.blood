@@ -295,10 +295,19 @@ priv fn pruneUsage(dir:str,now:u64,days:u64) needs { std.sys.Fs,Calendar } {
     for name in usageFiles(dir) { if std.text.cmp(name,oldest) is .Less { std.sys.Fs.remove("$dir/$name") ?? () } }
 }
 
-// Says whether nothing is left.
+// Its time tells other windows that the log was deleted.
+priv const DELETED:str = "deleted"
+
+// Says whether nothing is left. A directory that cannot be read may still hold
+// everything, one that does not exist holds nothing.
 priv fn deleteUsage(dir:str) -> bool needs { std.sys.Fs } {
-    for name in usageFiles(dir) { std.sys.Fs.remove("$dir/$name") ?? () }
-    usageFiles(dir).len() == 0
+    if dir == "" { return true }
+    let before = try { std.sys.Fs.list(dir)? } catch { std.sys.IoError { kind,.. } => { return kind is .NotFound } }
+    for entry in before { if isUsageFile(entry.name) { std.sys.Fs.remove("$dir/${entry.name}") ?? () } }
+    let _ = addText("$dir/$DELETED",.Truncate,"The usage log was deleted.\n")
+    let after = try { std.sys.Fs.list(dir)? } catch { std.sys.IoError { .. } => { return false } }
+    for entry in after { if isUsageFile(entry.name) { return false } }
+    true
 }
 
 // Reads a file line by line. A line with invalid text is skipped on its own.
@@ -508,7 +517,7 @@ priv fn exportLine(r:Record,time:str) -> str {
 priv fn writeExport(dir:str,from:u64,until:u64,path:str,json:bool) -> Option<u64> needs { std.sys.Fs,Calendar } {
     let count:u64 = 0
     try {
-        let fd = std.sys.Fs.open(path,.CreateNew)?
+        let fd = std.sys.Fs.open(path,.Truncate)?
         defer std.sys.Fs.close_quiet(move fd)
         let time:u64 = 0
         let label = ""
@@ -543,7 +552,8 @@ priv fn exportUsage(dir:str,from:u64,until:u64,path:str,json:bool) -> Option<u64
     if path == "" { return .None }
     let target = std.sys.Fs.resolve(path) ?? path
     let part = "$target.part"
-    if std.sys.Fs.exists(part) ?? false { return .None }
+    // Someone else's file of that name is left alone.
+    if !addText(part,.CreateNew,"") { return .None }
     let count = writeExport(dir,from,until,part,json)
     if count is .None {
         std.sys.Fs.remove(part) ?? ()
@@ -591,6 +601,7 @@ priv fn analyst(jobs:std.sync.Channel<UsageJob>,done:std.sync.Channel<UsageResul
             let end = if newest <= job.until && job.until-newest < 660 { newest } else { job.until }
             result.report = report(job.dir,job.metric,diff(end,job.span),end,usageBuckets())
         }
-        if done.send(move result) is .Err(_) { return }
+        // Exports that were asked for are written even if the window is gone.
+        let _ = done.send(move result)
     }
 }

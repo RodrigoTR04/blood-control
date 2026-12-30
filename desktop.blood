@@ -159,6 +159,13 @@ priv fn parseEntry(id:str,data:str,path:Vec<str>) -> Option<Launcher> needs { st
     .Some(out)
 }
 
+// Text of a regular file up to a size. Anything else reads as empty, and a pipe
+// or device never keeps the reader waiting.
+priv fn boundedText(path:str,most:u64) -> str needs { std.sys.Fs } {
+    let b = std.sys.Fs.read_regular_bounded(path,most) ?? std.bytes.Bytes.new()
+    std.text.from_utf8_lossy(b.view_of())
+}
+
 // Entries in earlier directories win, so the user's own come first.
 priv fn installedApps(env:Environment) -> Launchers needs { std.sys.Fs } {
     let found = Launchers {}
@@ -167,7 +174,7 @@ priv fn installedApps(env:Environment) -> Launchers needs { std.sys.Fs } {
             if !file.ends_with(".desktop") { continue }
             let id = file[0..file.len()-8].clone()
             if found.apps.contains(id) || id == "guake-prefs" || id == "org.codeberg.dnkl.foot-server" || id == "org.codeberg.dnkl.footclient" { continue }
-            if parseEntry(id,std.sys.Fs.read_text("$root/applications/$file") ?? "",env.path) is .Some(app) {
+            if parseEntry(id,boundedText("$root/applications/$file",1048576),env.path) is .Some(app) {
                 if app.exec != "" {
                     let same = found.byPath.remove(app.exec) ?? []
                     same.push(id.clone())
@@ -509,7 +516,7 @@ priv fn environment() -> Environment needs { std.sys.Env } {
 priv struct Watch {
     times:Vec<i64> = []
     looked:u64 = 0
-    entries:i64 = 0
+    entries:Vec<i64> = []
 }
 
 priv fn changedAt(path:str) -> i64 needs { std.sys.Fs } { try { std.sys.Fs.stat(path)?.modified.ns } catch { std.sys.IoError { .. } => -1 } }
@@ -520,10 +527,10 @@ priv fn entriesChanged(mut s:Sample) -> bool needs { std.sys.Fs } {
     s.watch.times = move times
     if changed || diff(s.stamp,s.watch.looked) >= 5000 {
         s.watch.looked = s.stamp
-        let newest:i64 = 0
-        for dir in s.environment.dataDirs { for name in files("$dir/applications") { if name.ends_with(".desktop") { newest = std.num.max(newest,changedAt("$dir/applications/$name")) } } }
-        changed = changed || newest != s.watch.entries
-        s.watch.entries = newest
+        let entries:Vec<i64> = []
+        for dir in s.environment.dataDirs { for name in files("$dir/applications") { if name.ends_with(".desktop") { entries.push(changedAt("$dir/applications/$name")) } } }
+        changed = changed || entries != s.watch.entries
+        s.watch.entries = move entries
     }
     changed
 }

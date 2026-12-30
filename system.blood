@@ -188,8 +188,11 @@ pub struct Zone {
     rule:str = ""
 }
 
-// TZ names a file, holds a rule, or is empty for the zone of the system.
-priv fn readZone(wanted:str) -> Zone needs { std.sys.Fs } {
+// TZ names a file or holds a rule. Empty means UTC, and without it the zone of
+// the system counts.
+priv fn readZone(setting:Option<str>) -> Zone needs { std.sys.Fs } {
+    let wanted = setting ?? ""
+    if setting is .Some(_) && wanted == "" { return Zone {} }
     let name = if wanted.starts_with(":") { wanted[1..wanted.len()].clone() } else { wanted.clone() }
     let path = if name == "" { "/etc/localtime" } else if name.starts_with("/") { name.clone() } else { "/usr/share/zoneinfo/$name" }
     if !name.contains("..") {
@@ -270,12 +273,16 @@ priv fn readBook(b:[u8]) -> Book {
     if count > b.len()/16 || little(b,12)+count*8 > b.len() || little(b,16)+count*8 > b.len() { return out }
     let from = little(b,12)
     let to = little(b,16)
+    let room:u64 = 16777216
     for i in 0..count {
         let size = little(b,from+i*8)
         let at0 = little(b,from+i*8+4)
         let size2 = little(b,to+i*8)
         let at1 = little(b,to+i*8+4)
         if at0+size > b.len() || at1+size2 > b.len() { return out }
+        // Entries may share bytes, so the size of the file is no limit.
+        room = diff(room,size+size2)
+        if room == 0 || size > 65536 || size2 > 65536 { return Book {} }
         let key = std.text.from_utf8_slice(b[at0..at0+size]) ?? ""
         let text = std.text.from_utf8_slice(b[at1..at1+size2]) ?? ""
         if key == "" {

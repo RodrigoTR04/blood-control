@@ -89,7 +89,7 @@ priv fn pictures(base:str,dark:bool,all:bool) -> Vec<Picture> needs { std.sys.Fs
     }
     for pair in pictureFiles() {
         if !all && pair[0].starts_with("state") { continue }
-        let p = drawn(pair[0],(std.sys.Fs.read("$dir/actions/${pair[1]}.svg") ?? []).view_of(),32)
+        let p = drawn(pair[0],small("$dir/actions/${pair[1]}.svg").view_of(),32)
         if !pair[0].starts_with("state") { inked(mut p,tone,tone,tone) }
         if pair[0] == "sidebar" {
             let other = mirrored(p)
@@ -98,7 +98,7 @@ priv fn pictures(base:str,dark:bool,all:bool) -> Vec<Picture> needs { std.sys.Fs
         }
         out.push(move p)
     }
-    if all { out.push(drawn("logo",(std.sys.Fs.read("$dir/apps/io.missioncenter.Blood.svg") ?? []).view_of(),192)) }
+    if all { out.push(drawn("logo",small("$dir/apps/io.missioncenter.Blood.svg").view_of(),192)) }
     out
 }
 
@@ -122,7 +122,7 @@ priv fn small(path:str) -> Vec<u8> needs { std.sys.Fs } {
     b.view_of().to_vec()
 }
 
-priv fn smallText(path:str) -> str needs { std.sys.Fs } { std.text.from_utf8_lossy(small(path).view_of()) }
+priv fn smallText(path:str) -> str needs { std.sys.Fs } { boundedText(path,ICON_BYTES) }
 
 // The icon of the entry itself, not of one of its actions.
 priv fn entryIcon(text:str) -> str {

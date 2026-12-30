@@ -2,6 +2,9 @@ namespace control
 
 // Interface logic that does not depend on how it is drawn.
 
+// Whether this is an installation rather than a checkout.
+priv fn packaged() -> bool needs { std.sys.Fs } { (std.path.parent(std.sys.Fs.read_link("/proc/self/exe") ?? "") ?? "").ends_with("/libexec/blood-control") }
+
 // The checkout, or the bin directory of an installation, whose other parts are
 // found from there.
 priv fn assets() -> str needs { std.sys.Fs } {

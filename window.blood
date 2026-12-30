@@ -673,11 +673,11 @@ priv fn perform(mut d:Desk,text:str,mut cmds:ui.Cmds<Msg>) needs { Catalog,Calen
             d.ask = .Some(Ask { title:"Eject ${m.model}?",text:"Its file systems are unmounted and the drive is powered off.",yes:translated("Eject"),act:"eject-now" })
         }
         "eject-now" => ejectAgain(mut d,false)
-        "eject-kill" => if arg < d.blockers.len() {
+        "eject-kill" => if arg < d.blockers.len() && driveStays(mut d) {
             let _ = d.killed.insert(d.blockers[arg].pid)
             d.chores.push(.Act(d.blockers[arg].clone(),"Force Stop",false))
         }
-        "eject-kill-all" => {
+        "eject-kill-all" => if driveStays(mut d) {
             for r in d.blockers { d.chores.push(.Act(r.clone(),"Force Stop",false)) }
             ejectAgain(mut d,true)
         }
@@ -805,6 +805,14 @@ test "retrying an ejection never means another drive" {
     assert sameDrive([fixed.clone()],.Some(fixed)) is .None
 }
 
+// Without the drive there is no reason left to end the programs that used it.
+priv fn driveStays(mut d:Desk) -> bool needs { Catalog,std.sys.Clock } {
+    if sameDrive(d.s.meters,d.ejecting) is .Some(_) { return true }
+    d.sheet = .None
+    notify(mut d,"The drive changed. Try again.")
+    false
+}
+
 priv fn ejectAgain(mut d:Desk,wait:bool) needs { Catalog,std.sys.Clock } {
     if sameDrive(d.s.meters,d.ejecting) is .Some(m) {
         d.working = true
@@ -926,11 +934,26 @@ priv fn attend(mut r:ui.app.Runner<ui.app.Main,Msg>,mut d:Desk,fresh:Vec<Picture
     if r.find_slot(ui.app.MAIN) is .Some(ix) {
         let leased = r.take_slot(ix)
         if move leased is .Some(slot) {
+            // Applications come and go, the places for pictures do not.
+            if d.icons.len() > 200 {
+                let running:Set<str> = Set.new()
+                for a in d.s.apps { let _ = running.insert("app:${a.id}") }
+                let old = [name.clone() for name in d.icons.keys_view() if name.starts_with("app:") && !running.contains(name)]
+                for name in old {
+                    if d.icons.remove(name) is .Some(id) { slot.sh.release_image(id) }
+                    let _ = d.asked.remove(name[4..name.len()].clone())
+                }
+            }
             for p in fresh {
                 // The same name keeps its place. There are only 256 of them.
                 let old = d.icons.lookup(p.name) ?? ui.ImageId.none()
                 let id = if p.width > 0 { slot.sh.replace_image(old,p.pixels.view_of(),p.width,p.height) } else { ui.ImageId.none() }
                 if !id.is_none() { d.icons.insert(p.name.clone(),id) }
+                else if !old.is_none() {
+                    // It had a picture and lost it.
+                    slot.sh.release_image(old)
+                    let _ = d.icons.remove(p.name)
+                }
             }
             if d.clipboard != "" {
                 let _ = slot.sh.clipboard_write(d.clipboard)
@@ -967,7 +990,7 @@ pub fn main() {
         }
         let base = assets()
         let wanted = wantedLocales([std.sys.Env.var("LC_ALL") ?? "",std.sys.Env.var("LC_MESSAGES") ?? "",std.sys.Env.var("LANG") ?? ""],std.sys.Env.var("LANGUAGE") ?? "")
-        let zone = readZone(std.sys.Env.var("TZ") ?? "")
+        let zone = readZone(std.sys.Env.var("TZ"))
         let book = loadBook(if std.sys.Fs.exists("$base/build/locale") ?? false { "$base/build/locale" } else { "$base/../share/locale" },wanted)
         provide { Catalog.Loaded(book),Calendar.Here(move zone) } { desktop(move s,nv,base) }
     }
@@ -994,7 +1017,7 @@ priv fn desktop(move s:Sample,nv:u64,base:str) needs { ui.WindowHost,Catalog,Cal
         order:exceptKey((saved.lookup("devices") ?? "").split("|"),"")
         hidden:exceptKey((saved.lookup("hidden") ?? "").split("|"),"")
         forced:exceptKey((saved.lookup("forced") ?? "").split("|"),"")
-        setup:findSetup(base)
+        setup:findSetup(base,packaged())
         usageDir:stateDir()
         home:std.sys.Env.var("HOME") ?? "/"
         config:std.path.parent(configDir()) ?? "/"
@@ -1193,6 +1216,9 @@ priv fn desktop(move s:Sample,nv:u64,base:str) needs { ui.WindowHost,Catalog,Cal
         save(d)
         // A deletion that was asked for still happens.
         if d.wipe { let _ = notes.send(Note { wipe:true }) }
+        // So do exports. Nobody reads the answers any more.
+        std.sync.Channel.close(analysed)
+        for job in d.usage.exporting { let _ = analyses.send(job.clone()) }
         std.sync.Channel.close(samples)
         std.sync.Channel.close(requests)
         std.sync.Channel.close(analyses)
@@ -1203,7 +1229,6 @@ priv fn desktop(move s:Sample,nv:u64,base:str) needs { ui.WindowHost,Catalog,Cal
         std.sync.Channel.close(stop)
         std.sync.Channel.close(icons)
         std.sync.Channel.close(noted)
-        std.sync.Channel.close(analysed)
         // The log is written, exports are complete, and the programs started
         // for them have ended. Everything else may be waiting for a password
         // or a slow program, which must not keep a closed window alive.

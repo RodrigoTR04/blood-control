@@ -254,3 +254,35 @@ test "deleting the log needs no sample and answers" {
         std.os.remove_all(root)?
     }
 }
+
+test "deletions reach other windows and admit what they cannot do" {
+    let zone = Zone {}
+    provide { std.sys.Host,std.os.Libc,Calendar.Here(move zone) } {
+        let root = "/tmp/blood-control-test-${std.sys.Clock.wall().ns}-other"
+        let dir = "$root/usage"
+        assert deleteUsage(dir)
+        assert appendRecords(dir,[sampleRecord(1000000000,"system","system",1,1)])
+        let before = changedAt("$dir/$DELETED")
+        assert deleteUsage(dir) && usageFiles(dir).len() == 0
+        assert changedAt("$dir/$DELETED") != before
+        // Something of that name that cannot be removed is still there.
+        std.sys.Fs.make_dir_all("$dir/usage-2026-01-01.csv/full")?
+        assert !deleteUsage(dir)
+        // A file where the directory should be cannot be listed.
+        std.sys.write_text("$root/plain","x")?
+        assert !deleteUsage("$root/plain")
+        std.os.remove_all(root)?
+    }
+}
+
+test "a failed export leaves the temporary file of another one" {
+    let zone = Zone {}
+    provide { std.sys.Host,std.os.Libc,Calendar.Here(move zone) } {
+        let root = "/tmp/blood-control-test-${std.sys.Clock.wall().ns}-part"
+        std.sys.Fs.make_dir_all(root)?
+        std.sys.write_text("$root/out.csv.part","someone else")?
+        assert exportUsage("$root/none",0,1,"$root/out.csv",false) is .None
+        assert std.sys.Fs.read_text("$root/out.csv.part")? == "someone else"
+        std.os.remove_all(root)?
+    }
+}

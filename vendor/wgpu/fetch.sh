@@ -22,6 +22,11 @@ matches() { echo "$1  $2" | sha256sum -c --status 2>/dev/null; }
 
 if ! matches "$library" "$dir/lib/libwgpu_native.so" || ! [ -f "$dir/include/webgpu/wgpu.h" ]; then
 	mkdir -p "$cache"
+	# One at a time. Whoever waited finds the work done.
+	exec 9>"$cache/lock"
+	flock 9
+fi
+if ! matches "$library" "$dir/lib/libwgpu_native.so" || ! [ -f "$dir/include/webgpu/wgpu.h" ]; then
 	if ! matches "$sum" "$file"; then
 		echo "Downloading wgpu-native $version" >&2
 		curl -fsSL --proto '=https' --retry 3 -o "$file.$$" "https://github.com/gfx-rs/wgpu-native/releases/download/$version/wgpu-linux-$arch-release.zip"

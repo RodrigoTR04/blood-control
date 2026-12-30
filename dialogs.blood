@@ -336,7 +336,14 @@ priv struct SetupReply {
     missing:bool = false
 }
 
-priv fn findSetup(base:str) -> Setup needs { std.sys.Fs } {
+priv fn setupSource(base:str,installation:bool) -> str { if installation { "$base/../libexec/blood-control/${setupName()}" } else { "$base/vendor/magpie/${setupName()}" } }
+
+test "a checkout only ever uses its own setup script" {
+    assert setupSource("/shared/bin",false) == "/shared/bin/vendor/magpie/${setupName()}"
+    assert setupSource("/usr/bin",true) == "/usr/bin/../libexec/blood-control/${setupName()}"
+}
+
+priv fn findSetup(base:str,installation:bool) -> Setup needs { std.sys.Fs } {
     let out = Setup {}
     for root in ["/usr/libexec","/usr/local/libexec"] {
         let path = "$root/blood-control/${setupName()}"
@@ -345,7 +352,7 @@ priv fn findSetup(base:str) -> Setup needs { std.sys.Fs } {
     out.source = out.helper.clone()
     // An installation keeps the script beside itself, a checkout inside. Never
     // look around a checkout: what lies there may be anyone's.
-    if out.source == "" { out.source = if base.ends_with("/bin") { "$base/../libexec/blood-control/${setupName()}" } else { "$base/vendor/magpie/${setupName()}" } }
+    if out.source == "" { out.source = setupSource(base,installation) }
     out.script = read(out.source)
     if !out.script.starts_with("#!/bin/sh") {
         out.script = ""
@@ -626,8 +633,17 @@ priv fn recording(dir:str,first:Note,revision:u64,notes:std.sync.Channel<Note>,r
     let n = first.clone()
     let written = revision
     let pruned:u64 = 0
+    let known = changedAt("$dir/$DELETED")
     while true {
         let warning = ""
+        // Another window may have deleted the log. What was collected before
+        // that must not come back.
+        let latest = changedAt("$dir/$DELETED")
+        if latest != known {
+            known = latest
+            sum = Tally {}
+            written += 1
+        }
         if n.wipe {
             sum = Tally {}
             written += 1
@@ -650,7 +666,7 @@ priv fn recording(dir:str,first:Note,revision:u64,notes:std.sync.Channel<Note>,r
         let _ = replies.try_send(NoteReply { locked:true,revision:written,warning:warning.clone() })
         n = notes.recv() catch { std.sync.ChannelClosed { .. } => { break } }
     }
-    if sum.millis > 0 && appendRecords(dir,settle(sum)) { written += 1 }
+    if sum.millis > 0 && changedAt("$dir/$DELETED") == known && appendRecords(dir,settle(sum)) { written += 1 }
     let _ = replies.try_send(NoteReply { revision:written })
     written
 }
