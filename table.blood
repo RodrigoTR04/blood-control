@@ -279,42 +279,100 @@ priv fn tablePage(d:Desk,t:Table,mut v:ui.View<Msg>,w:f32,h:f32,k:Look) needs { 
     let pos = position(t)
     let ok = pos < t.items.len() && !t.items[pos].section
     let unit = ok && t.service && t.items[pos].pid == 0
+    let fit = fitting(mut v,t,w-pad*2.0)
     v.col("table",ui.Box { h:.Fill,gap:12.0,pad:ui.Insets.all(pad) }) { mut v =>
-        v.row("top",ui.Box { h:.Fixed(if t.service { 74.0 } else { 44.0 }),align:.Center,gap:12.0 }) { mut v =>
+        v.row("top",ui.Box { h:.Fixed(44.0),align:.Center,gap:12.0 }) { mut v =>
             v.col("count",ui.Box { gap:3.0 }) { mut v =>
                 wide(mut v,"t",t.title,20.0,3,k.text)
                 wide(mut v,"s",t.subtitle,12.0,0,k.dim)
             }
-            v.col("tools",ui.Box { w:.Hug,gap:6.0,align:.End }) { mut v =>
-                v.row("a",ui.Box { w:.Hug,gap:6.0 }) { mut v =>
-                    push(mut v,"view","view","",d.menu == "view",.Raised,k,true,.Do("focus"))
-                    if d.menu == "" { opens(mut v,"view") }
-                    push(mut v,"fold",if t.expandAll { "collapse" } else { "expand" },caption(tight,if t.expandAll { "Collapse All" } else { "Expand All" }),false,.Raised,k,t.nested,.Do("fold-all"))
-                    if unit || (t.service && !ok) { push(mut v,"start","play",caption(tight,"Start"),false,.Raised,k,unit,.Do("verb Start")) }
-                    push(mut v,"stop","stop",caption(tight,"Stop"),false,.Raised,k,ok,.Do("verb Stop"))
-                    if unit || (t.service && !ok) { push(mut v,"restart","refresh",caption(tight,"Restart"),false,.Raised,k,unit,.Do("verb Restart")) } else { push(mut v,"kill","kill",caption(tight,"Force Stop"),false,.Raised,k,ok,.Do("verb Force Stop")) }
-                    push(mut v,"details","details",caption(tight,"Details"),false,.Raised,k,ok,.Do("details"))
+            v.row("tools",ui.Box { w:.Hug,gap:6.0,align:.Center }) { mut v =>
+                push(mut v,"view","view","",d.menu == "view",.Raised,k,true,.Do("focus"))
+                if d.menu == "" { opens(mut v,"view") }
+                action(mut v,"fold",if t.expandAll { "collapse" } else { "expand" },if t.expandAll { "Collapse All" } else { "Expand All" },fit,k,t.nested,.Do("fold-all"))
+                if unit || (t.service && !ok) { action(mut v,"start","play","Start",fit,k,unit,.Do("verb Start")) }
+                action(mut v,"stop","stop","Stop",fit,k,ok,.Do("verb Stop"))
+                if unit || (t.service && !ok) { action(mut v,"restart","refresh","Restart",fit,k,unit,.Do("verb Restart")) } else { action(mut v,"kill","kill","Force Stop",fit,k,ok,.Do("verb Force Stop")) }
+                action(mut v,"details","details","Details",fit,k,ok,.Do("details"))
+                if t.service && fit.menu {
+                    push(mut v,"filters","filter","",d.menu == "filters" || t.mask != 0,.Raised,k,true,.Do("focus"))
+                    if d.menu == "" { opens(mut v,"filters") }
                 }
-                if t.service { v.row("b",ui.Box { w:.Hug,gap:2.0 }) { mut v =>
-                    let states = ["Running","Failed","Stopped","Disabled"]
-                    for i in 0..4u64 { push(mut v,states[i],"state$i",if tight { "${t.counts[i]}" } else { translated(states[i]) },(t.mask & (1 << i)) != 0,.Raised,k,true,.Do("filter $i")) }
-                    v.spacer("gap",.Fixed(6.0),.Fixed(1.0))
-                    push(mut v,"clear","filter",caption(tight,"Remove Filters"),false,.Raised,k,t.mask != 0,.Do("no-filter"))
+                if t.service && !fit.menu { v.row("states",ui.Box { w:.Hug,gap:2.0,pad:ui.Insets { left:6.0,top:0.0,right:0.0,bottom:0.0,specified:true } }) { mut v =>
+                    let names = stateNames()
+                    for i in 0..4u64 {
+                        push(mut v,names[i],"state$i",stateText(t,i,fit),(t.mask & (1 << i)) != 0,.Raised,k,true,.Do("filter $i"))
+                        if !fit.names { hint(mut v,translated(names[i]),k) }
+                    }
+                    push(mut v,"clear","filter",if fit.names { translated("Remove Filters") } else { "" },false,.Raised,k,t.mask != 0,.Do("no-filter"))
+                    if !fit.names { hint(mut v,translated("Remove Filters"),k) }
                 } }
             }
         }
-        rows(d,t,mut v,w-pad*2.0,tableHeight(t,w,h),k)
+        rows(d,t,mut v,w-pad*2.0,tableHeight(w,h),k)
     }
 }
 
-priv fn caption(tight:bool,text:str) -> str needs { Catalog } { if tight { "" } else { translated(text) } }
+priv fn stateNames() -> Vec<str> { ["Running","Failed","Stopped","Disabled"] }
+
+// How much the buttons above a table say, so that they stay in one row.
+@derive(Copy)
+priv struct Fit {
+    actions:bool = false
+    names:bool = false
+    counts:bool = false
+    menu:bool = false
+}
+
+priv fn stateText(t:Table,i:u64,fit:Fit) -> str needs { Catalog } { if fit.names { translated(stateNames()[i]) } else if fit.counts { "${t.counts[i]}" } else { "" } }
+
+// The width of a button made by push, for the width of its title.
+priv fn buttonWidth(title:f32) -> f32 { if title > 0.0 { title+47.0 } else { 34.0 } }
+
+priv fn textWidth(mut v:ui.View<Msg>,text:str) -> f32 { if text == "" { 0.0 } else { v.measure_text(text,type(13.0,2)) } }
+
+// The first choice that leaves room for the title. Counts with the widest
+// buttons that can appear, so that neither selecting a row nor new counts
+// change anything.
+priv fn fitting(mut v:ui.View<Msg>,t:Table,w:f32) -> Fit needs { Catalog } {
+    let title = std.num.max(std.num.max(v.measure_text(t.title,type(20.0,3)),v.measure_text(t.subtitle,type(12.0,0))),180.0)
+    let room = w-title-14.0
+    let steps:Vec<Fit> = [Fit { actions:true,names:true },Fit { actions:true,counts:true },Fit { actions:true },Fit { counts:true },Fit {}]
+    let names:Vec<str> = if t.service { ["Start","Stop","Restart","Details"] } else { ["Stop","Force Stop","Details"] }
+    for fit in steps {
+        let least = std.num.max(textWidth(mut v,translated("Expand All")),textWidth(mut v,translated("Collapse All")))
+        let need = 34.0+buttonWidth(if fit.actions { least } else { 0.0 })+6.0
+        for name in names { need += 6.0+buttonWidth(if fit.actions { textWidth(mut v,translated(name)) } else { 0.0 }) }
+        if t.service {
+            need += 12.0+buttonWidth(if fit.names { textWidth(mut v,translated("Remove Filters")) } else { 0.0 })
+            for i in 0..4u64 { need += 2.0+buttonWidth(textWidth(mut v,if fit.counts { "0000" } else { stateText(t,i,fit) })) }
+        }
+        if need <= room { return fit }
+    }
+    Fit { menu:true }
+}
+
+// A button for the selected row. Without its name it explains itself in a hint.
+priv fn action(mut v:ui.View<Msg>,key:str,picture:str,name:str,fit:Fit,k:Look,usable:bool,move msg:Msg) needs { Catalog } {
+    push(mut v,key,picture,if fit.actions { translated(name) } else { "" },false,.Raised,k,usable,move msg)
+    if !fit.actions { hint(mut v,translated(name),k) }
+}
+
+priv fn filterMenu(t:Table) -> Vec<Item> needs { Catalog } {
+    let out:Vec<Item> = []
+    let names = stateNames()
+    for i in 0..4u64 { out.push(Item { title:translated(names[i]),act:"filter $i",marks:true,on:(t.mask & (1 << i)) != 0 }) }
+    out.push(Item {})
+    out.push(Item { title:translated("Remove Filters"),act:"no-filter" })
+    out
+}
 
 priv fn titleLine(mut v:ui.View<Msg>,key:str,text:str,right:bool,k:Look) {
     v.text_box(key,text,.Fill,.Fixed(14.0),v.style(ui.Style { font:type(10.5,2),color:.Some(k.dim),text_align:.Some(if right { .Right } else { .Left }) }))
 }
 
 // The space for rows below the toolbar and the column titles.
-priv fn tableHeight(t:Table,w:f32,h:f32) -> f32 { std.num.max(h-(if w < 900.0 { 24.0 } else { 40.0 })-(if t.service { 86.0 } else { 56.0 })-42.0-2.0,34.0) }
+priv fn tableHeight(w:f32,h:f32) -> f32 { std.num.max(h-(if w < 900.0 { 24.0 } else { 40.0 })-56.0-42.0-2.0,34.0) }
 
 priv fn rows(d:Desk,t:Table,mut v:ui.View<Msg>,w:f32,h:f32,k:Look) needs { Catalog } {
     let names = columnNames()

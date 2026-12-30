@@ -310,6 +310,7 @@ priv fn menuItems(d:Desk) -> Vec<Item> needs { Catalog } {
         "device" => deviceMenu(d)
         "row" => rowMenu(t)
         "view" => viewMenu(t)
+        "filters" => filterMenu(t)
         "column" => columnMenu(number(at(words(d.menu),1)))
         "setup" => [Item { title:translated("Revert Additional Setup"),act:"setup-revert" },Item { title:translated("View Script"),act:"setup-view" },Item {},Item { title:translated("Copy Command"),act:"setup-copy" },Item { title:translated("Copy Revert Command"),act:"setup-copy-revert" }]
         "pref" => {
@@ -484,7 +485,7 @@ priv fn arrange(mut d:Desk) needs { Catalog } {
     if d.page == 2 { updateServices(mut d.services,d.units,d.s) }
 }
 
-priv fn listHeight(d:Desk) -> f32 { tableHeight(if d.page == 2 { d.services } else { d.tasks },d.w,d.h-47.0-(if d.w < 1000.0 { 50.0 } else { 0.0 })) }
+priv fn listHeight(d:Desk) -> f32 { tableHeight(d.w,d.h-47.0-(if d.w < 1000.0 { 50.0 } else { 0.0 })) }
 
 priv fn openMenu(mut d:Desk,name:str,at:Anchor) {
     d.menu = name.clone()
