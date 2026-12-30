@@ -77,7 +77,8 @@ priv fn iconDir(base:str) -> str needs { std.sys.Fs } {
     if std.sys.Fs.exists("$base/icons/hicolor") ?? false { "$base/icons" } else { "$base/../share/icons" }
 }
 
-priv fn pictures(base:str,dark:bool) -> Vec<Picture> needs { std.sys.Fs } {
+// Pictures in the colour of the theme, and at first those with colours as well.
+priv fn pictures(base:str,dark:bool,all:bool) -> Vec<Picture> needs { std.sys.Fs } {
     let dir = "${iconDir(base)}/hicolor/scalable"
     let tone:u8 = if dark { 255 } else { 46 }
     let out:Vec<Picture> = []
@@ -87,6 +88,7 @@ priv fn pictures(base:str,dark:bool) -> Vec<Picture> needs { std.sys.Fs } {
         out.push(move p)
     }
     for pair in pictureFiles() {
+        if !all && pair[0].starts_with("state") { continue }
         let p = drawn(pair[0],(std.sys.Fs.read("$dir/actions/${pair[1]}.svg") ?? []).view_of(),32)
         if !pair[0].starts_with("state") { inked(mut p,tone,tone,tone) }
         if pair[0] == "sidebar" {
@@ -96,7 +98,7 @@ priv fn pictures(base:str,dark:bool) -> Vec<Picture> needs { std.sys.Fs } {
         }
         out.push(move p)
     }
-    out.push(drawn("logo",(std.sys.Fs.read("$dir/apps/io.missioncenter.Blood.svg") ?? []).view_of(),192))
+    if all { out.push(drawn("logo",(std.sys.Fs.read("$dir/apps/io.missioncenter.Blood.svg") ?? []).view_of(),192)) }
     out
 }
 
@@ -111,24 +113,48 @@ test "every shape can be drawn" {
 
 // ---- icons of applications, from the icon theme of the desktop
 
-priv fn desktopIcon(id:str,dirs:Vec<str>) -> str needs { std.sys.Fs } {
-    for dir in dirs {
-        let text = read("$dir/applications/$id.desktop")
-        if text == "" { continue }
-        for line in text.lines() { if line.starts_with("Icon=") { return line[5..line.len()].clone().trim() } }
-        return ""
+// Icons come from files anyone may have written, so sizes are limited and only
+// regular files are read.
+priv const ICON_BYTES:u64 = 4194304
+
+priv fn small(path:str) -> Vec<u8> needs { std.sys.Fs } {
+    let b = std.sys.Fs.read_regular_bounded(path,ICON_BYTES) ?? std.bytes.Bytes.new()
+    b.view_of().to_vec()
+}
+
+priv fn smallText(path:str) -> str needs { std.sys.Fs } { std.text.from_utf8_lossy(small(path).view_of()) }
+
+// The icon of the entry itself, not of one of its actions.
+priv fn entryIcon(text:str) -> str {
+    let inside = false
+    for line in text.lines() {
+        if line.starts_with("[") { inside = line.trim() == "[Desktop Entry]" }
+        if inside && line.starts_with("Icon=") { return line[5..line.len()].clone().trim() }
     }
     ""
 }
 
-priv fn iconTheme(home:str) -> str needs { std.sys.Fs } {
+test "an action's icon is not the application's" {
+    assert entryIcon("[Desktop Entry]\nName=A\n[Desktop Action new]\nIcon=other") == ""
+    assert entryIcon("[Desktop Entry]\nIcon= app \n[Desktop Action new]\nIcon=other") == "app"
+}
+
+priv fn desktopIcon(id:str,dirs:Vec<str>) -> str needs { std.sys.Fs } {
+    for dir in dirs {
+        let text = smallText("$dir/applications/$id.desktop")
+        if text != "" { return entryIcon(text) }
+    }
+    ""
+}
+
+priv fn iconTheme(config:str) -> str needs { std.sys.Fs } {
     let section = ""
-    for line in read("$home/.config/kdeglobals").lines() {
+    for line in smallText("$config/kdeglobals").lines() {
         if line.starts_with("[") { section = line.clone() }
         if section == "[Icons]" && line.starts_with("Theme=") { return line[6..line.len()].clone().trim() }
     }
     for version in ["4.0","3.0"] {
-        for line in read("$home/.config/gtk-$version/settings.ini").lines() {
+        for line in smallText("$config/gtk-$version/settings.ini").lines() {
             if line.starts_with("gtk-icon-theme-name=") { return line[20..line.len()].clone().trim() }
         }
     }
@@ -145,7 +171,7 @@ priv fn themeChain(name:str,roots:Vec<str>) -> Vec<str> needs { std.sys.Fs } {
         if theme == "" || theme == "hicolor" || out.contains(theme) { continue }
         out.push(theme.clone())
         for root in roots {
-            let index = read("$root/$theme/index.theme")
+            let index = smallText("$root/$theme/index.theme")
             if index == "" { continue }
             for line in index.lines() { if line.starts_with("Inherits=") { for p in line[9..line.len()].clone().split(",") { next.push(p.trim()) } } }
             break
@@ -159,8 +185,11 @@ priv fn themeChain(name:str,roots:Vec<str>) -> Vec<str> needs { std.sys.Fs } {
 // a ready made picture, if there is one.
 priv fn plainDrawing(text:str) -> bool { !text.contains("<radialGradient") && !text.contains("<image") && !text.contains("<filter") && !text.contains("<mask") && !text.contains("<style") }
 
-priv fn iconFile(name:str,roots:Vec<str>,chain:Vec<str>) -> str needs { std.sys.Fs } {
-    if name.starts_with("/") { return name.clone() }
+priv fn iconFile(wanted:str,roots:Vec<str>,chain:Vec<str>) -> str needs { std.sys.Fs } {
+    if wanted.starts_with("/") { return wanted.clone() }
+    if wanted.contains("/") { return "" }
+    // Some entries name a file although only the name of the icon is asked for.
+    let name = if wanted.ends_with(".png") || wanted.ends_with(".svg") { wanted[0..wanted.len()-4].clone() } else { wanted.clone() }
     let spare = ""
     for theme in chain {
         for root in roots {
@@ -169,7 +198,7 @@ priv fn iconFile(name:str,roots:Vec<str>,chain:Vec<str>) -> str needs { std.sys.
                 for kind in ["png","svg"] {
                     let path = "$root/$theme/$place/$name.$kind"
                     if !(std.sys.Fs.exists(path) ?? false) { continue }
-                    if kind == "png" || plainDrawing(read(path)) { return path }
+                    if kind == "png" || plainDrawing(smallText(path)) { return path }
                     if spare == "" { spare = path.clone() }
                 }
             }
@@ -179,27 +208,49 @@ priv fn iconFile(name:str,roots:Vec<str>,chain:Vec<str>) -> str needs { std.sys.
     spare
 }
 
-// Halves a picture until it is close to the size it is shown at.
+// Shrinks a picture to at most 96 points a side, by averaging.
 priv fn reduced(p:Picture) -> Picture {
-    let now = p.clone()
-    while now.width >= 96 && now.height >= 96 {
-        let w = now.width/2
-        let h = now.height/2
-        let next = Picture { name:p.name.clone(),width:w,height:h }
-        for y in 0..h { for x in 0..w {
-            let sum:Vec<u64> = [0,0,0,0]
-            for k in 0..4u64 {
-                let at = ((y*2+k/2)*now.width+x*2+k%2)*4
-                let a = now.pixels[at+3].to_u64()
-                for c in 0..3u64 { sum[c] += now.pixels[at+c].to_u64()*a }
-                sum[3] += a
-            }
-            for c in 0..3u64 { next.pixels.push((sum[c]/std.num.max(sum[3],1)).to_u8()) }
-            next.pixels.push((sum[3]/4).to_u8())
-        } }
-        now = move next
+    let side = std.num.max(p.width,p.height)
+    if side <= 96 || p.pixels.len() < p.width*p.height*4 { return p.clone() }
+    let w = std.num.max(p.width*96/side,1)
+    let h = std.num.max(p.height*96/side,1)
+    let out = Picture { name:p.name.clone(),width:w,height:h }
+    for y in 0..h {
+        let top = y*p.height/h
+        let bottom = std.num.max((y+1)*p.height/h,top+1)
+        for x in 0..w {
+            let left = x*p.width/w
+            let right = std.num.max((x+1)*p.width/w,left+1)
+            let red:u64 = 0
+            let green:u64 = 0
+            let blue:u64 = 0
+            let alpha:u64 = 0
+            for b in top..bottom { for a in left..right {
+                let at = (b*p.width+a)*4
+                let ink = p.pixels[at+3].to_u64()
+                red += p.pixels[at].to_u64()*ink
+                green += p.pixels[at+1].to_u64()*ink
+                blue += p.pixels[at+2].to_u64()*ink
+                alpha += ink
+            } }
+            let of = std.num.max(alpha,1)
+            out.pixels.push((red/of).to_u8())
+            out.pixels.push((green/of).to_u8())
+            out.pixels.push((blue/of).to_u8())
+            out.pixels.push((alpha/((bottom-top)*(right-left))).to_u8())
+        }
     }
-    now
+    out
+}
+
+test "pictures of any shape shrink" {
+    let wide = Picture { width:1000,height:4 }
+    for _ in 0..4000u64 { for c in [200u8,100,0,255] { wide.pixels.push(c) } }
+    let p = reduced(wide)
+    assert p.width == 96 && p.height == 1 && p.pixels.len() == 384
+    assert p.pixels[0] == 200 && p.pixels[1] == 100 && p.pixels[3] == 255
+    let little = Picture { width:2,height:2,pixels:[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0] }
+    assert reduced(little).width == 2
 }
 
 priv fn appPicture(id:str,dirs:Vec<str>,roots:Vec<str>,chain:Vec<str>) -> Picture needs { std.sys.Fs } {
@@ -208,21 +259,21 @@ priv fn appPicture(id:str,dirs:Vec<str>,roots:Vec<str>,chain:Vec<str>) -> Pictur
     if name == "" { return none }
     let path = iconFile(name,roots,chain)
     if path == "" { return none }
-    let bytes = std.sys.Fs.read(path) ?? []
+    let bytes = small(path)
     if path.ends_with(".svg") {
         let p = drawn("app:$id",bytes.view_of(),64)
         return if p.width > 0 { p } else { none }
     }
     try {
-        let i = image.decode(bytes.view_of(),image.Caps.default())?
+        let i = image.decode(bytes.view_of(),image.Caps { max_pixels:4194304 })?
         reduced(Picture { name:"app:$id",width:i.w.to_u64(),height:i.h.to_u64(),pixels:i.pixels.clone() })
     } catch { image.Error.Malformed | image.Error.Unsupported | image.Error.PixelLimit { .. } => none }
 }
 
-priv fn iconWorker(wanted:std.sync.Channel<Vec<str>>,ready:std.sync.Channel<Vec<Picture>>,home:str,dirs:Vec<str>) needs { std.sys.Fs } {
+priv fn iconWorker(wanted:std.sync.Channel<Vec<str>>,ready:std.sync.Channel<Vec<Picture>>,home:str,config:str,dirs:Vec<str>) needs { std.sys.Fs } {
     let roots:Vec<str> = ["$home/.local/share/icons","$home/.icons"]
     for d in dirs { roots.push("$d/icons") }
-    let chain = themeChain(iconTheme(home),roots)
+    let chain = themeChain(iconTheme(config),roots)
     while true {
         let ids = wanted.recv() catch { std.sync.ChannelClosed { .. } => { return } }
         let out = [appPicture(id,dirs,roots,chain) for id in ids]

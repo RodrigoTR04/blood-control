@@ -266,7 +266,7 @@ priv fn addText(path:str,how:std.sys.OpenHow,text:str) -> bool needs { std.sys.F
     } catch { std.sys.IoError { .. } => false }
 }
 
-priv fn appendRecords(dir:str,records:Vec<Record>) -> bool needs { std.sys.Fs } {
+priv fn appendRecords(dir:str,records:Vec<Record>) -> bool needs { std.sys.Fs,Calendar } {
     if dir == "" || records.len() == 0 { return false }
     privateDir(dir)
     let path = "$dir/usage-${dayName(moment(records[0].time))}.csv"
@@ -290,12 +290,16 @@ priv fn lockUsage(dir:str) -> Option<std.os.Fd> needs { std.sys.Fs } {
     .None
 }
 
-priv fn pruneUsage(dir:str,now:u64,days:u64) needs { std.sys.Fs } {
+priv fn pruneUsage(dir:str,now:u64,days:u64) needs { std.sys.Fs,Calendar } {
     let oldest = "usage-${dayName(moment(diff(now,days*86400)))}.csv"
     for name in usageFiles(dir) { if std.text.cmp(name,oldest) is .Less { std.sys.Fs.remove("$dir/$name") ?? () } }
 }
 
-priv fn deleteUsage(dir:str) needs { std.sys.Fs } { for name in usageFiles(dir) { std.sys.Fs.remove("$dir/$name") ?? () } }
+// Says whether nothing is left.
+priv fn deleteUsage(dir:str) -> bool needs { std.sys.Fs } {
+    for name in usageFiles(dir) { std.sys.Fs.remove("$dir/$name") ?? () }
+    usageFiles(dir).len() == 0
+}
 
 // Reads a file line by line. A line with invalid text is skipped on its own.
 priv struct Lines {
@@ -315,7 +319,7 @@ priv fn nextLine(mut l:Lines) -> Option<str> {
     .None
 }
 
-priv fn usageFilesSince(dir:str,from:u64) -> Vec<str> needs { std.sys.Fs } {
+priv fn usageFilesSince(dir:str,from:u64) -> Vec<str> needs { std.sys.Fs,Calendar } {
     let first = "usage-${dayName(moment(from))}.csv"
     [name.clone() for name in usageFiles(dir) if !(std.text.cmp(name,first) is .Less)]
 }
@@ -470,7 +474,7 @@ priv fn finish(move d:Digest) -> Report {
     out
 }
 
-priv fn report(dir:str,metric:u64,from:u64,until:u64,buckets:u64) -> Report needs { std.sys.Fs } {
+priv fn report(dir:str,metric:u64,from:u64,until:u64,buckets:u64) -> Report needs { std.sys.Fs,Calendar } {
     let d = digest(metric,from,until,buckets)
     for name in usageFilesSince(dir,from) {
         let lines = usageLines(dir,name)
@@ -501,11 +505,10 @@ priv fn exportLine(r:Record,time:str) -> str {
     recordLine(safe,time)
 }
 
-priv fn writeExport(dir:str,from:u64,until:u64,path:str,json:bool) -> Option<u64> needs { std.sys.Fs } {
-    let zone = std.sys.Fs.read("/etc/localtime") ?? []
+priv fn writeExport(dir:str,from:u64,until:u64,path:str,json:bool) -> Option<u64> needs { std.sys.Fs,Calendar } {
     let count:u64 = 0
     try {
-        let fd = std.sys.Fs.open(path,.Truncate)?
+        let fd = std.sys.Fs.open(path,.CreateNew)?
         defer std.sys.Fs.close_quiet(move fd)
         let time:u64 = 0
         let label = ""
@@ -517,7 +520,7 @@ priv fn writeExport(dir:str,from:u64,until:u64,path:str,json:bool) -> Option<u64
                     if r.time < from || r.time > until { continue }
                     if r.time != time {
                         time = r.time
-                        label = isoName(momentIn(zone.view_of(),time))
+                        label = isoName(moment(time))
                     }
                     text.push(if json { "${if count > 0 { "," } else { "" }}\n${recordJson(r,label)}" } else { exportLine(r,label) })
                     count += 1
@@ -536,7 +539,7 @@ priv fn writeExport(dir:str,from:u64,until:u64,path:str,json:bool) -> Option<u64
 
 // Returns the number of entries written, or nothing when the file could not be
 // written completely. An existing file is only replaced by a complete one.
-priv fn exportUsage(dir:str,from:u64,until:u64,path:str,json:bool) -> Option<u64> needs { std.sys.Fs } {
+priv fn exportUsage(dir:str,from:u64,until:u64,path:str,json:bool) -> Option<u64> needs { std.sys.Fs,Calendar } {
     if path == "" { return .None }
     let target = std.sys.Fs.resolve(path) ?? path
     let part = "$target.part"
@@ -576,7 +579,7 @@ priv struct UsageResult {
 
 // Reads and writes the log off the main thread, one job at a time. A job with a
 // path is an export.
-priv fn analyst(jobs:std.sync.Channel<UsageJob>,done:std.sync.Channel<UsageResult>) needs { std.sys.Fs } {
+priv fn analyst(jobs:std.sync.Channel<UsageJob>,done:std.sync.Channel<UsageResult>) needs { std.sys.Fs,Calendar } {
     while true {
         let job = jobs.recv() catch { std.sync.ChannelClosed { .. } => { return } }
         let result = UsageResult { key:job.key.clone(),path:job.path.clone() }

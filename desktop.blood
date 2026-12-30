@@ -503,18 +503,28 @@ priv fn environment() -> Environment needs { std.sys.Env } {
 
 // ---- noticing new, changed and removed entries
 
-// When each directory of desktop entries last changed. Installing, removing and
-// replacing an entry all count as a change.
-priv struct Watch { times:Vec<i64> = [] }
+// When the desktop entries last changed. Directories tell about new, removed and
+// replaced entries with every sample. Entries edited in place are looked at
+// every few seconds.
+priv struct Watch {
+    times:Vec<i64> = []
+    looked:u64 = 0
+    entries:i64 = 0
+}
+
+priv fn changedAt(path:str) -> i64 needs { std.sys.Fs } { try { std.sys.Fs.stat(path)?.modified.ns } catch { std.sys.IoError { .. } => -1 } }
 
 priv fn entriesChanged(mut s:Sample) -> bool needs { std.sys.Fs } {
-    let times:Vec<i64> = []
-    for dir in s.environment.dataDirs {
-        let at = try { std.sys.Fs.stat("$dir/applications")?.modified.ns } catch { std.sys.IoError { .. } => -1 }
-        times.push(at)
-    }
+    let times = [changedAt("$dir/applications") for dir in s.environment.dataDirs]
     let changed = times != s.watch.times
     s.watch.times = move times
+    if changed || diff(s.stamp,s.watch.looked) >= 5000 {
+        s.watch.looked = s.stamp
+        let newest:i64 = 0
+        for dir in s.environment.dataDirs { for name in files("$dir/applications") { if name.ends_with(".desktop") { newest = std.num.max(newest,changedAt("$dir/applications/$name")) } } }
+        changed = changed || newest != s.watch.entries
+        s.watch.entries = newest
+    }
     changed
 }
 

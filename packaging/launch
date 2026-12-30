@@ -1,5 +1,7 @@
 #!/bin/sh
 # Starts the program with the graphics library that is installed with it.
 here=$(dirname "$(readlink -f "$0")")
+# Programs it opens get the path back that was set before.
+export BLOOD_CONTROL_LIBRARY_PATH="${LD_LIBRARY_PATH-}"
 export LD_LIBRARY_PATH="$here/../lib/blood-control${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 exec "$here/../libexec/blood-control/blood-control" "$@"

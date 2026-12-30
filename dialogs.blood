@@ -305,13 +305,13 @@ priv fn ejectDialog(d:Desk,mut v:ui.View<Msg>,k:Look) needs { Catalog } {
         board(mut v,"list",k,|mut v| {
             for i in 0..d.blockers.len() {
                 let r = d.blockers[i]
-                entry(mut v,"b$i",i == 0,"${r.name}  ·  ${r.pid}",d.blockerFiles.get_cloned(i) ?? "",k,|mut v| push(mut v,"kill","",translated("Kill"),false,.Danger,k,!d.working,.Do("eject-kill $i")))
+                entry(mut v,"b$i",i == 0,"${r.name}  ·  ${r.pid}",d.blockerFiles.get_cloned(i) ?? "",k,|mut v| push(mut v,"kill","",translated("Kill"),false,.Danger,k,!d.working && !d.killed.contains(r.pid),.Do("eject-kill $i")))
             }
         })
     },|mut v| {
         v.row("bar",ui.Box { gap:8.0,align:.Center }) { mut v =>
             v.space()
-            push(mut v,"retry","",translated("Retry"),false,.Raised,k,!d.working,.Do("eject"))
+            push(mut v,"retry","",translated("Retry"),false,.Raised,k,!d.working,.Do("eject-now"))
             push(mut v,"all","",translated("Kill All"),false,.Danger,k,!d.working && d.blockers.len() > 0,.Do("eject-kill-all"))
         }
     })
@@ -343,10 +343,9 @@ priv fn findSetup(base:str) -> Setup needs { std.sys.Fs } {
         if std.sys.Fs.exists(path) ?? false { out.helper = path.clone() }
     }
     out.source = out.helper.clone()
-    if out.source == "" {
-        out.source = "$base/../libexec/blood-control/${setupName()}"
-        if !(std.sys.Fs.exists(out.source) ?? false) { out.source = "$base/vendor/magpie/${setupName()}" }
-    }
+    // An installation keeps the script beside itself, a checkout inside. Never
+    // look around a checkout: what lies there may be anyone's.
+    if out.source == "" { out.source = if base.ends_with("/bin") { "$base/../libexec/blood-control/${setupName()}" } else { "$base/vendor/magpie/${setupName()}" } }
     out.script = read(out.source)
     if !out.script.starts_with("#!/bin/sh") {
         out.script = ""
@@ -357,7 +356,7 @@ priv fn findSetup(base:str) -> Setup needs { std.sys.Fs } {
 
 // Runs the script beside the window. Closing the window withdraws a prompt
 // that nobody answered. A script that already runs as root is out of reach
-// and finishes by itself.
+// and finishes by itself, so nothing waits for it.
 priv fn setupWorker(jobs:std.sync.Channel<Vec<str>>,done:std.sync.Channel<SetupReply>,stop:std.sync.Channel<bool>) needs { std.sys.Process } {
     while true {
         let args = jobs.recv() catch { std.sync.ChannelClosed { .. } => { return } }
@@ -365,15 +364,27 @@ priv fn setupWorker(jobs:std.sync.Channel<Vec<str>>,done:std.sync.Channel<SetupR
     }
 }
 
+// Lets a program go on without waiting for it.
+priv fn leave(move child:std.sys.IoChild) needs { std.sys.Process } {
+    match move std.sys.IoChild.detach(move child) {
+        .Ok(_) => {}
+        .Err(e) => {
+            let std.sys.IoDetachError { child:left,.. } = move e
+            std.sys.IoChild.abort(move left)
+        }
+    }
+}
+
 priv fn runSetup(args:Vec<str>,stop:std.sync.Channel<bool>) -> SetupReply needs { std.sys.Process } {
     let cmd = std.sys.command(args[0])
     cmd.args = args.slice(1,args.len())
     let options = std.sys.SpawnOptions { stdin:.Null,stdout:.Null,stderr:.Capture,own_group:true,reset_sigpipe:true }
-    let child = std.sys.spawn_io(cmd,options) catch { std.sys.IoError { .. } => { return SetupReply { missing:true } } }
+    let child = std.sys.spawn_io(cmd,options) catch { std.sys.IoError { kind,.. } => { return SetupReply { missing:kind is .NotFound,errors:"pkexec could not be started." } } }
     let errors = ""
     while true {
         if stop.try_recv() is .Err(.Closed) {
-            std.sys.IoChild.abort(move child)
+            std.sys.Process.kill(std.sys.IoChild.pid(child).to_u64(),15) ?? ()
+            leave(move child)
             return SetupReply {}
         }
         let buf = std.bytes.Bytes.new()
@@ -448,8 +459,8 @@ priv fn setupDialog(d:Desk,mut v:ui.View<Msg>,k:Look) needs { Catalog } {
             if u.running { ui.kit.spinner(mut v,"busy",18.0,k.accent) }
             push(mut v,"close","",translated("Close"),false,.Raised,k,true,.Do("close"))
             push(mut v,"run","lock",translated("Run Additional Setup"),false,.Primary,k,ready && !u.running,.Do("setup-run"))
-            push(mut v,"more","down","",false,.Primary,k,ready,.Do("focus"))
-            opens(mut v,"setup")
+            push(mut v,"more","down","",false,.Primary,k,ready && !u.running,.Do("focus"))
+            if !u.running { opens(mut v,"setup") }
         }
     })
 }
@@ -467,7 +478,7 @@ priv struct UsageView {
     exporting:Vec<UsageJob> = []
 }
 
-priv fn usageDialog(d:Desk,mut v:ui.View<Msg>,k:Look) needs { Catalog,std.sys.Fs } {
+priv fn usageDialog(d:Desk,mut v:ui.View<Msg>,k:Look) needs { Catalog,Calendar } {
     let u = d.usage
     let r = u.report
     let any = r.seconds > 0
@@ -576,6 +587,7 @@ priv struct Note {
     every:u64 = 30
     keep:u64 = 7
     on:bool = false
+    // Only delete what is recorded. Carries no sample.
     wipe:bool = false
 }
 
@@ -584,15 +596,18 @@ priv struct NoteReply {
     // Counts written intervals and deletions, so the view knows when to reload.
     revision:u64 = 0
     warning:str = ""
+    // The answer to a deletion.
+    wiped:Option<bool> = .None
 }
 
-priv fn recorder(dir:str,notes:std.sync.Channel<Note>,replies:std.sync.Channel<NoteReply>) needs { std.sys.Fs } {
+priv fn recorder(dir:str,notes:std.sync.Channel<Note>,replies:std.sync.Channel<NoteReply>) needs { std.sys.Fs,Calendar } {
     let revision:u64 = 0
     while true {
         let first = notes.recv() catch { std.sync.ChannelClosed { .. } => { return } }
         if first.wipe {
-            deleteUsage(dir)
             revision += 1
+            let _ = replies.try_send(NoteReply { revision:revision,wiped:.Some(deleteUsage(dir)) })
+            continue
         }
         if !first.on {
             let _ = replies.try_send(NoteReply { revision:revision })
@@ -606,7 +621,7 @@ priv fn recorder(dir:str,notes:std.sync.Channel<Note>,replies:std.sync.Channel<N
 }
 
 // Collects samples until recording is turned off or the window closes.
-priv fn recording(dir:str,first:Note,revision:u64,notes:std.sync.Channel<Note>,replies:std.sync.Channel<NoteReply>) -> u64 needs { std.sys.Fs } {
+priv fn recording(dir:str,first:Note,revision:u64,notes:std.sync.Channel<Note>,replies:std.sync.Channel<NoteReply>) -> u64 needs { std.sys.Fs,Calendar } {
     let sum = Tally {}
     let n = first.clone()
     let written = revision
@@ -614,9 +629,11 @@ priv fn recording(dir:str,first:Note,revision:u64,notes:std.sync.Channel<Note>,r
     while true {
         let warning = ""
         if n.wipe {
-            deleteUsage(dir)
             sum = Tally {}
             written += 1
+            let _ = replies.try_send(NoteReply { locked:true,revision:written,wiped:.Some(deleteUsage(dir)) })
+            n = notes.recv() catch { std.sync.ChannelClosed { .. } => { break } }
+            continue
         }
         // After suspend or a clock change the samples no longer form one interval.
         let broken = sum.millis > 0 && (n.now < sum.last || n.now-sum.last > n.elapsed/1000+15)

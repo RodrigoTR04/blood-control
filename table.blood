@@ -19,6 +19,8 @@ priv struct Table {
     subtitle:str = ""
     totals:Map<u64,u64> = Map.new()
     counts:Vec<u64> = [0,0,0,0]
+    // Whether the list has been read, even if nothing was in it.
+    ready:bool = false
     // How far the list has moved up, in points.
     scroll:f32 = 0.0
 }
@@ -158,7 +160,7 @@ priv fn updateServices(mut t:Table,all:Vec<Row>,s:Sample) needs { Catalog } {
     }
     sortRows(mut shown,t.sort,t.descending)
     if all.len() == 0 {
-        t.title = translated("Loading")
+        t.title = translated(if t.ready { "No services found" } else { "Loading" })
         t.subtitle = ""
     } else {
         t.title = counted(all.len(),"Total Services")
@@ -319,7 +321,7 @@ priv fn rows(d:Desk,t:Table,mut v:ui.View<Msg>,w:f32,h:f32,k:Look) needs { Catal
     let shown = columnsShown(t)
     // Columns that do not fit go first from the end, as there is no sideways
     // scrolling. The name keeps at least 200 points.
-    let room = w-200.0-16.0
+    let room = w-200.0-28.0
     let fits:Vec<u64> = []
     for c in shown {
         if c == 0 { fits.push(0) }
@@ -330,7 +332,7 @@ priv fn rows(d:Desk,t:Table,mut v:ui.View<Msg>,w:f32,h:f32,k:Look) needs { Catal
     }
     let rule = d.s.options.separators
     v.col("frame",ui.Box { h:.Fill,style:v.style(ui.Style { radius:12.0,border_w:1.0,border:.Some(k.line),bg:.Some(if k.dark { ui.Color.from_rgb(0x1d1d20u32,1.0) } else { ui.Color.from_rgb(0xffffffu32,1.0) }),clip_children:true }) }) { mut v =>
-        v.row("titles",ui.Box { h:.Fixed(42.0),align:.Center,pad:ui.Insets.xy(8.0,0.0) }) { mut v =>
+        v.row("titles",ui.Box { h:.Fixed(42.0),align:.Center,pad:ui.Insets { left:8.0,top:0.0,right:20.0,bottom:0.0,specified:true } }) { mut v =>
             for c in fits {
                 let st = v.style(ui.Style { radius:6.0,pad:ui.Insets.xy(8.0,0.0),hover_bg:.Some(k.hover) })
                 v.row_ix(c,ui.Box { w:if c == 0 { .Fill } else { .Fixed(columnWidth(c)) },h:.Fixed(38.0),align:.Center,gap:3.0,style:st }) { mut v =>
@@ -351,7 +353,7 @@ priv fn rows(d:Desk,t:Table,mut v:ui.View<Msg>,w:f32,h:f32,k:Look) needs { Catal
         if t.items.len() == 0 {
             v.col("empty",ui.Box { h:.Fill,align:.Center,justify:.Center,gap:8.0 }) { mut v =>
                 icon(mut v,"i","search",48.0,k)
-                say(mut v,"t",translated(if t.search == "" && t.mask == 0 { "Loading" } else if t.service { "No services match the current filters" } else { "No Results Found" }),17.0,3,k.text)
+                say(mut v,"t",translated(if t.search == "" && t.mask == 0 { if t.ready { "No services found" } else { "Loading" } } else if t.service { "No services match the current filters" } else { "No Results Found" }),17.0,3,k.text)
             }
         } else {
             // Only the rows in view exist. The offset glides to its target.

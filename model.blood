@@ -616,7 +616,7 @@ priv fn usageValue(x:u64,metric:u64,opt:Options) -> str {
 // Rates add up to an amount of data. Percentages and memory do not.
 priv fn usageAmount(x:u64,metric:u64,opt:Options) -> str { match metric { 2 => units(x,opt.disk), 3 => units(x,opt.network), _ => "" } }
 
-priv fn whenName(time:u64,span:u64) -> str needs { std.sys.Fs } {
+priv fn whenName(time:u64,span:u64) -> str needs { Calendar } {
     let m = moment(time)
     if span < 86400 { clockName(m) } else { "${dayName(m)} ${clockName(m)}" }
 }

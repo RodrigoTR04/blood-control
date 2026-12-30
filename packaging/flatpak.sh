@@ -10,6 +10,7 @@ make install PREFIX=/app DESTDIR="$work/stage"
 cp -r "$work/stage/app/." "$work/app/files/"
 # Flatpak exports only files named after the application.
 mv "$work/app/files/share/applications/io.missioncenter.blood.desktop" "$work/app/files/share/applications/$id.desktop"
+sed -i "s/io.missioncenter.blood.desktop/$id.desktop/" "$work/app/files/share/metainfo/$id.metainfo.xml"
 install -Dm755 packaging/flatpak-launch "$work/app/files/bin/launch"
 flatpak build-finish "$work/app" --command=launch --talk-name=org.freedesktop.Flatpak
 flatpak build-export "$work/repo" "$work/app"

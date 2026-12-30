@@ -1,8 +1,6 @@
 namespace control
 
 pub enum Msg {
-    Due
-    Poll
     Slide
     Sized(f32,f32,bool)
     Do(str)
@@ -27,7 +25,6 @@ pub enum Msg {
     PrefPage(u64)
     Usage(u64,u64)
     UsageWho(str)
-    Toast(u64)
 }
 
 @derive(Copy)
@@ -65,6 +62,8 @@ priv struct Desk {
     unitFiles:Vec<Map<str,str>> = []
     unitsAt:u64 = 0
     filesAt:u64 = 0
+    // The first list comes without unit files, which then follow at once.
+    wantFiles:bool = true
     listing:bool = false
     finding:bool = false
     grip:f32 = 0.0
@@ -84,8 +83,9 @@ priv struct Desk {
     facts:str = ""
     details:Details = Details {}
     target:Row = Row { id:"",name:"" }
+    targetService:bool = false
     toast:str = ""
-    toastId:u64 = 0
+    toastUntil:u64 = 0
     // Work in progress
     force:bool = true
     sampling:bool = false
@@ -94,7 +94,9 @@ priv struct Desk {
     chores:Vec<Chore> = []
     setup:Setup = Setup {}
     renew:bool = false
-    ejecting:str = ""
+    // The drive being ejected, whatever is selected meanwhile.
+    ejecting:Option<Meter> = .None
+    killed:Set<u64> = Set.new()
     blockers:Vec<Row> = []
     blockerFiles:Vec<str> = []
     usage:UsageView = UsageView {}
@@ -102,7 +104,12 @@ priv struct Desk {
     recording:bool = false
     revision:u64 = 0
     warned:str = ""
+    wipe:bool = false
+    exported:Set<str> = Set.new()
+    due:u64 = 0
+    launchersAt:u64 = 0
     home:str = ""
+    config:str = ""
     clipboard:str = ""
     opened:bool = false
     sheetAt:f32 = 0.0
@@ -124,15 +131,17 @@ priv enum Chore {
     System(str,str,str)
     Scheme
     Smart(Meter,Map<str,str>,u64)
-    Eject(Meter)
+    Eject(Meter,bool)
     Act(Row,str,bool)
-    Details(Row,bool,bool)
+    Details(str,Row,bool,bool)
     Open(str)
     Network(str)
 }
 
 priv struct Reply {
     kind:str = ""
+    // What was asked about: a row or a drive.
+    key:str = ""
     text:str = ""
     more:str = ""
     dark:bool = true
@@ -146,39 +155,40 @@ priv fn colourScheme() -> Reply needs { std.sys.Process } {
     Reply { kind:"scheme",dark:value != "2" && value != "0",known:value == "0" || value == "1" || value == "2" }
 }
 
-priv fn launch(program:str,args:Vec<str>) -> bool needs { std.sys.Process } {
-    let cmd = std.sys.command(program)
-    cmd.args = args.clone()
+// Other programs must not see the library path that this one was started with.
+priv fn launch(program:str,args:Vec<str>,library:str) -> bool needs { std.sys.Process,std.sys.Fs } {
+    if !installed(program) { return false }
+    let cmd = std.sys.command("env")
+    cmd.args = if library == "" { ["-u","LD_LIBRARY_PATH",program.clone()] } else { ["LD_LIBRARY_PATH=$library",program.clone()] }
+    for a in args { cmd.args.push(a.clone()) }
     let options = std.sys.SpawnOptions { stdin:.Null,stdout:.Null,stderr:.Null,own_group:true,reset_sigpipe:true,detached:true }
     let child = std.sys.spawn_io(cmd,options) catch { std.sys.IoError { .. } => { return false } }
-    match move std.sys.IoChild.detach(move child) {
-        .Ok(_) => true
-        .Err(e) => {
-            { let std.sys.IoDetachError { child:left,.. } = move e
-                std.sys.IoChild.abort(move left) }
-            false
-        }
-    }
+    leave(move child)
+    true
 }
 
-priv fn choreWorker(jobs:std.sync.Channel<Chore>,done:std.sync.Channel<Reply>) needs { std.sys.Fs,std.sys.Process,Linux } {
+priv fn choreWorker(jobs:std.sync.Channel<Chore>,done:std.sync.Channel<Reply>,library:str) needs { std.sys.Fs,std.sys.Process,std.tasks.Tasks,Linux } {
     while true {
         let job = jobs.recv() catch { std.sync.ChannelClosed { .. } => { return } }
         let reply = match job {
             .None => Reply {}
             .System(desktop,session,terminal) => Reply { kind:"system",text:systemDetails(desktop,session,terminal) }
             .Scheme => colourScheme()
-            .Smart(m,drive,now) => Reply { kind:"smart",text:smartReport(m,drive,now) }
-            .Eject(m) => Reply { kind:"eject",ejection:ejectDisk(m) }
+            .Smart(m,drive,now) => Reply { kind:"smart",key:m.key.clone(),text:smartReport(m,drive,now) }
+            .Eject(m,wait) => {
+                // Programs that were just ended need a moment to let go.
+                if wait { std.tasks.sleep(std.time.millis(300)) ?? () }
+                Reply { kind:"eject",key:m.key.clone(),ejection:ejectDisk(m) }
+            }
             .Act(r,verb,systemd) => Reply { kind:"act",text:act(r,verb,systemd) }
-            .Details(r,unit,systemd) => if unit { Reply { kind:"details",text:serviceFacts(r,systemd),more:serviceLogs(r,systemd) } } else { Reply { kind:"details",text:processFacts(r) } }
+            .Details(key,r,unit,systemd) => if unit { Reply { kind:"details",key:key.clone(),text:serviceFacts(r,systemd),more:serviceLogs(r,systemd) } } else { Reply { kind:"details",key:key.clone(),text:processFacts(r) } }
             .Open(address) => {
-                let _ = launch("xdg-open",[address.clone()])
+                let _ = launch("xdg-open",[address.clone()],library)
                 Reply {}
             }
             .Network(kind) => {
                 let panel = if kind == "Wireless" { "wifi" } else { "network" }
-                let ok = launch("systemsettings",["kcm_networkmanagement"]) || launch("gnome-control-center",[panel.clone()]) || launch("nm-connection-editor",[])
+                let ok = launch("systemsettings",["kcm_networkmanagement"],library) || launch("gnome-control-center",[panel.clone()],library) || launch("nm-connection-editor",[],library)
                 Reply { kind:"network",text:if ok { "" } else { "No supported network settings application was found." } }
             }
         }
@@ -284,7 +294,7 @@ priv fn tabs(d:Desk,mut v:ui.View<Msg>,k:Look) needs { Catalog } {
     tab(mut v,"t2","gears",translated("Services"),d.page == 2,k,.Page(2))
 }
 
-priv fn draw(d:Desk,mut v:ui.View<Msg>) needs { Catalog,std.sys.Fs } {
+priv fn draw(d:Desk,mut v:ui.View<Msg>) needs { Catalog,Calendar } {
     let k = look(dark(d),d.icons,d.tip,d.sheetAt,d.sheetMost)
     let size = v.vp()
     let tiny = size.w < 780.0
@@ -295,6 +305,7 @@ priv fn draw(d:Desk,mut v:ui.View<Msg>) needs { Catalog,std.sys.Fs } {
             let full:f32 = if d.edit { 350.0 } else { 290.0 }
             let out = v.spring("slide",if d.slid { 1.0 } else { 0.0 },motion.SETTLE)
             if out > 0.01 { v.stack("over",ui.Box { h:.Fill,style:v.style(ui.Style { overlay:true,bg:.Some(ui.Color.from_rgb(0u32,0.4*out)) }) }) { mut v =>
+                overlayKeys(mut v)
                 v.rect("beside",ui.Box { h:.Fill })
                 v.on_click(.Do("sidebar"))
                 v.stack("panel",ui.Box { w:.Fixed(std.num.max(full*out,1.0)),h:.Fill,style:v.style(ui.Style { overlay:true,bg:.Some(k.side),clip_children:true }) }) { mut v => sideList(d,mut v,full,k) }
@@ -319,7 +330,7 @@ priv fn draw(d:Desk,mut v:ui.View<Msg>) needs { Catalog,std.sys.Fs } {
                 v.row("t",ui.Box { w:.Hug,align:.Center,pad:ui.Insets.xy(18.0,11.0),style:v.style(ui.Style { radius:20.0,bg:.Some(if k.dark { ui.Color.from_rgb(0x48484cu32,1.0) } else { ui.Color.from_rgb(0x2f2f33u32,1.0) }),fade_enter:true,fade_exit:true,enter_dy:12.0,shadow_blur:14.0,shadow_dy:3.0,shadow_alpha:0.3 }) }) { mut v => say(mut v,"m",d.toast,13.0,2,ui.Color.from_rgb(0xffffffu32,1.0)) }
             }
         }
-        keys(mut v,d.sheet is .None && d.menu == "" && d.ask is .None)
+        keys(mut v,d.finding && d.page != 0)
     }
 }
 
@@ -367,11 +378,20 @@ priv fn main_(d:Desk,mut v:ui.View<Msg>,k:Look,size:ui.Size,tiny:bool,low:bool) 
     }
 }
 
-priv fn keys(mut v:ui.View<Msg>,bare:bool) {
+// Shortcuts of the window. While searching, the keys that copy and cut text
+// belong to the search field, even when nothing in it is selected.
+priv fn keys(mut v:ui.View<Msg>,finding:bool) {
     let ctrl = ui.Mods { cmd:true }
     let letters:[u32;18] = ['q','w',',','a','m','u','f','l','e','x','i','s','r','c','p','t','1','2']
     let acts = ["quit","quit","prefs","system","summary","usage","search","fold-all","verb Stop","verb Force Stop","details","verb Start","verb Restart","copy-device","pause","sidebar","page 0","page 1"]
-    for i in 0..acts.len() { v.key(ui.KeyIn.Char { ch:letters[i] },ctrl,.Do(acts[i].clone())) }
+    for i in 0..acts.len() {
+        if finding && (letters[i] == 'x' || letters[i] == 'c' || letters[i] == 'a') { continue }
+        v.key(ui.KeyIn.Char { ch:letters[i] },ctrl,.Do(acts[i].clone()))
+    }
+    let alt = ui.Mods { opt:true }
+    v.key(ui.KeyIn.Char { ch:'1' },alt,.Do("page 0"))
+    v.key(ui.KeyIn.Char { ch:'2' },alt,.Do("page 1"))
+    v.key(ui.KeyIn.Char { ch:'3' },alt,.Do("page 2"))
     v.key(ui.KeyIn.Char { ch:'3' },ctrl,.Do("page 2"))
     v.key(ui.KeyIn.Char { ch:'?' },ui.Mods { cmd:true,shift:true },.Do("keys"))
     v.key(ui.KeyIn.Char { ch:'/' },ui.Mods { cmd:true,shift:true },.Do("keys"))
@@ -380,26 +400,24 @@ priv fn keys(mut v:ui.View<Msg>,bare:bool) {
     v.key(ui.KeyIn.F { n:9 },ui.Mods {},.Do("sidebar"))
     v.key(ui.KeyIn.F { n:10 },ui.Mods {},.Do("main-menu"))
     v.key(ui.KeyIn.F { n:10 },ui.Mods { shift:true },.Do("context"))
-    if bare {
-        v.key(ui.KeyIn.Up,ui.Mods {},.Step(-1))
-        v.key(ui.KeyIn.Down,ui.Mods {},.Step(1))
-        v.key(ui.KeyIn.PageUp,ui.Mods {},.Step(-15))
-        v.key(ui.KeyIn.PageDown,ui.Mods {},.Step(15))
-        v.key(ui.KeyIn.Home,ui.Mods {},.Step(-1000000))
-        v.key(ui.KeyIn.End,ui.Mods {},.Step(1000000))
-        v.key(ui.KeyIn.Left,ui.Mods {},.Do("shut"))
-        v.key(ui.KeyIn.Right,ui.Mods {},.Do("unfold"))
-        v.key(ui.KeyIn.Enter,ui.Mods {},.Do("enter"))
-    }
+    v.key(ui.KeyIn.Up,ui.Mods {},.Step(-1))
+    v.key(ui.KeyIn.Down,ui.Mods {},.Step(1))
+    v.key(ui.KeyIn.PageUp,ui.Mods {},.Step(-15))
+    v.key(ui.KeyIn.PageDown,ui.Mods {},.Step(15))
+    v.key(ui.KeyIn.Home,ui.Mods {},.Step(-1000000))
+    v.key(ui.KeyIn.End,ui.Mods {},.Step(1000000))
+    v.key(ui.KeyIn.Left,ui.Mods {},.Do("shut"))
+    v.key(ui.KeyIn.Right,ui.Mods {},.Do("unfold"))
+    v.key(ui.KeyIn.Enter,ui.Mods {},.Do("enter"))
 }
 
 // ---- reacting
 
-priv fn notify(mut d:Desk,mut cmds:ui.Cmds<Msg>,text:str) needs { Catalog } {
+// Shows a message for a few seconds. The main loop takes it away.
+priv fn notify(mut d:Desk,text:str) needs { Catalog,std.sys.Clock } {
     if text == "" { return }
     d.toast = translated(text)
-    d.toastId += 1
-    cmds.after(std.time.millis(4000),.Toast(d.toastId))
+    d.toastUntil = std.sys.Clock.now()/1000000+4000
 }
 
 priv fn arrange(mut d:Desk) needs { Catalog } {
@@ -421,7 +439,8 @@ priv fn atPoint(x:f32,y:f32) -> Anchor { Anchor { left:x,top:y,right:x,bottom:y 
 
 // Starts an action for a row, after asking when it can do harm.
 priv fn verb(mut d:Desk,name:str) needs { Catalog } {
-    let t = if d.page == 2 { d.services } else { d.tasks }
+    let service = if d.sheet is .Details { d.details.service } else { d.page == 2 }
+    let t = if service { d.services } else { d.tasks }
     let key = if d.sheet is .Details { d.details.key.clone() } else { t.selected.clone() }
     for r in t.items {
         if r.section || rowKey(r) != key { continue }
@@ -429,6 +448,7 @@ priv fn verb(mut d:Desk,name:str) needs { Catalog } {
         for pair in verbs(t,r) { if pair[0] == name { known = true } }
         if !known { return }
         d.target = r.clone()
+        d.targetService = service
         if needsConsent(name) { d.ask = .Some(Ask { title:"${translated(name)} “${r.name.replace("\\x2d","-")}”?",text:consequence(name,r),yes:translated(name),act:"act $name" }) }
         else { d.chores.push(.Act(r.clone(),name.clone(),t.systemd)) }
         return
@@ -437,12 +457,12 @@ priv fn verb(mut d:Desk,name:str) needs { Catalog } {
 
 // Rows move while the question is open. Acts on the entry it named, and only
 // when a group still has the same members.
-priv fn confirmed(mut d:Desk,mut cmds:ui.Cmds<Msg>,name:str) needs { Catalog } {
-    let t = if d.page == 2 { d.services } else { d.tasks }
+priv fn confirmed(mut d:Desk,name:str) needs { Catalog,std.sys.Clock } {
+    let t = if d.targetService { d.services } else { d.tasks }
     let current = d.target.clone()
     for r in t.items { if rowKey(r) == rowKey(d.target) { current = r.clone() } }
     if std.text.join(current.members,",") != std.text.join(d.target.members,",") {
-        notify(mut d,mut cmds,"The process group changed. Try the action again.")
+        notify(mut d,"The process group changed. Try the action again.")
         return
     }
     d.chores.push(.Act(d.target.clone(),name.clone(),t.systemd))
@@ -456,7 +476,7 @@ priv fn openDetails(mut d:Desk) {
     let unit = t.service && r.pid == 0
     d.details = Details { key:rowKey(r),service:t.service,name:r.name.clone(),unit:unit,loading:true }
     d.sheet = .Details
-    d.chores.push(.Details(r.clone(),unit,t.systemd))
+    d.chores.push(.Details(rowKey(r),r.clone(),unit,t.systemd))
 }
 
 priv fn unfold(mut d:Desk,pos:u64) needs { Catalog } {
@@ -483,17 +503,36 @@ priv fn column(mut t:Table,act:str,c:u64) {
     }
 }
 
-priv fn exportPath(d:Desk,kind:str) -> str needs { std.sys.Fs } {
+priv fn downloads(d:Desk) -> str needs { std.sys.Fs } {
     let dir = "${d.home}/Downloads"
-    for line in read("${d.home}/.config/user-dirs.dirs").lines() {
+    for line in read("${d.config}/user-dirs.dirs").lines() {
         if line.starts_with("XDG_DOWNLOAD_DIR=") { dir = at(line.split("\""),1).replace("$$HOME",d.home) }
     }
-    if !(std.sys.Fs.exists(dir) ?? false) { dir = d.home.clone() }
-    let name = "$dir/usage-${dayName(moment(d.s.stamp/1000))}"
-    name
+    if std.sys.Fs.exists(dir) ?? false { dir } else { d.home.clone() }
 }
 
-priv fn perform(mut d:Desk,text:str,mut cmds:ui.Cmds<Msg>) needs { Catalog,std.sys.Clock,std.sys.Fs,std.sys.Env } {
+// The first name that neither a file nor an export still under way has.
+priv fn freeName(base:str,kind:str,taken:Set<str>) -> str needs { std.sys.Fs } {
+    let path = "$base.$kind"
+    let n:u64 = 2
+    while taken.contains(path) || (std.sys.Fs.exists(path) ?? false) {
+        path = "$base-$n.$kind"
+        n += 1
+    }
+    path
+}
+
+test "exports asked for together get their own names" {
+    provide { std.sys.Host } {
+        let taken:Set<str> = Set.new()
+        let first = freeName("/nonexistent/usage","csv",taken)
+        let _ = taken.insert(first.clone())
+        assert first == "/nonexistent/usage.csv" && freeName("/nonexistent/usage","csv",taken) == "/nonexistent/usage-2.csv"
+        assert freeName("/nonexistent/usage","json",taken) == "/nonexistent/usage.json"
+    }
+}
+
+priv fn perform(mut d:Desk,text:str,mut cmds:ui.Cmds<Msg>) needs { Catalog,Calendar,std.sys.Clock,std.sys.Fs,std.sys.Env } {
     let w = text.split(" ")
     let first = w[0]
     let rest = std.text.join(w.slice(1,w.len())," ")
@@ -523,12 +562,14 @@ priv fn perform(mut d:Desk,text:str,mut cmds:ui.Cmds<Msg>) needs { Catalog,std.s
             d.ask = .None
             if what != "" { perform(mut d,what,mut cmds) }
         }
-        "act" => confirmed(mut d,mut cmds,rest)
+        "act" => confirmed(mut d,rest)
         "verb" => verb(mut d,rest)
         "page" => {
             d.page = arg
             d.compact = false
             d.finding = false
+            d.tasks.search = ""
+            d.services.search = ""
             d.unitsAt = 0
             arrange(mut d)
         }
@@ -578,26 +619,25 @@ priv fn perform(mut d:Desk,text:str,mut cmds:ui.Cmds<Msg>) needs { Catalog,std.s
         }
         "copy-device" => if device(d) is .Some(m) {
             d.clipboard = "${deviceTitle(m.title)}: ${m.model}\n${factText(m.stats)}"
-            notify(mut d,mut cmds,"Copied to clipboard")
+            notify(mut d,"Copied to clipboard")
         }
         "copy-facts" => {
             d.clipboard = factText(d.facts)
-            notify(mut d,mut cmds,"Copied to clipboard")
+            notify(mut d,"Copied to clipboard")
         }
         "copy-details" => {
             d.clipboard = factText(d.details.text)
-            notify(mut d,mut cmds,"Copied to clipboard")
+            notify(mut d,"Copied to clipboard")
         }
         "copy-logs" => {
             d.clipboard = d.details.logs.clone()
-            notify(mut d,mut cmds,"Copied to clipboard")
+            notify(mut d,"Copied to clipboard")
         }
         "pause" => d.paused = !d.paused
         "main-menu" => if d.menu == "main" { d.menu = "" } else { openMenu(mut d,"main",Anchor { left:d.w-41.0,top:7.0,right:d.w-7.0,bottom:41.0 }) }
         "context" => if d.page == 0 { openMenu(mut d,"device",atPoint(d.w/2.0,120.0)) } else { openMenu(mut d,"row",atPoint(220.0,d.h/3.0)) }
         "theme" => {
             d.theme = arg
-            d.icons = Map.new()
         }
         "prefs" => d.sheet = .Prefs
         "keys" => d.sheet = .Keys
@@ -609,7 +649,7 @@ priv fn perform(mut d:Desk,text:str,mut cmds:ui.Cmds<Msg>) needs { Catalog,std.s
         }
         "wiki" => d.chores.push(.Open("https://gitlab.com/mission-center-devs/mission-center/-/wikis/home"))
         "website" => d.chores.push(.Open("https://missioncenter.io/"))
-        "system" => if d.system == "" { notify(mut d,mut cmds,"Loading") } else {
+        "system" => if d.system == "" { notify(mut d,"Loading") } else {
             let all = d.system.clone()
             let hardware = ""
             fact(mut hardware,"Model","${read("/sys/class/dmi/id/sys_vendor")} ${read("/sys/class/dmi/id/product_name")}".trim())
@@ -629,25 +669,24 @@ priv fn perform(mut d:Desk,text:str,mut cmds:ui.Cmds<Msg>) needs { Catalog,std.s
             d.chores.push(.Smart(m.clone(),d.s.registry.disks.lookup(m.key[5..m.key.len()].clone()) ?? Map.new(),wallSeconds()))
         }
         "eject" => if device(d) is .Some(m) {
-            d.ejecting = "${m.key}:${m.removableSeq}"
-            if d.sheet is .Eject { perform(mut d,"eject-now",mut cmds) }
-            else { d.ask = .Some(Ask { title:"Eject ${m.model}?",text:"Its file systems are unmounted and the drive is powered off.",yes:translated("Eject"),act:"eject-now" }) }
+            d.ejecting = .Some(m.clone())
+            d.ask = .Some(Ask { title:"Eject ${m.model}?",text:"Its file systems are unmounted and the drive is powered off.",yes:translated("Eject"),act:"eject-now" })
         }
-        "eject-now" => if device(d) is .Some(m) {
-            if d.ejecting == "${m.key}:${m.removableSeq}" && m.removableSeq != "" {
-                d.working = true
-                d.sheet = .None
-                d.chores.push(.Eject(m.clone()))
-            } else { notify(mut d,mut cmds,"The drive changed. Try again.") }
+        "eject-now" => ejectAgain(mut d,false)
+        "eject-kill" => if arg < d.blockers.len() {
+            let _ = d.killed.insert(d.blockers[arg].pid)
+            d.chores.push(.Act(d.blockers[arg].clone(),"Force Stop",false))
         }
-        "eject-kill" => if arg < d.blockers.len() { d.chores.push(.Act(d.blockers[arg].clone(),"Force Stop",false)) }
-        "eject-kill-all" => for r in d.blockers { d.chores.push(.Act(r.clone(),"Force Stop",false)) }
+        "eject-kill-all" => {
+            for r in d.blockers { d.chores.push(.Act(r.clone(),"Force Stop",false)) }
+            ejectAgain(mut d,true)
+        }
         "details" => openDetails(mut d)
         "details-refresh" => {
             let t = if d.details.service { d.services } else { d.tasks }
             for r in t.items { if rowKey(r) == d.details.key {
                 d.details.loading = true
-                d.chores.push(.Details(r.clone(),d.details.unit,t.systemd))
+                d.chores.push(.Details(d.details.key.clone(),r.clone(),d.details.unit,t.systemd))
             } }
         }
         "search" => {
@@ -729,23 +768,50 @@ priv fn perform(mut d:Desk,text:str,mut cmds:ui.Cmds<Msg>) needs { Catalog,std.s
         "delete-log" => {
             d.usage.report = Report {}
             d.usage.key = ""
-            d.warned = "wipe"
-            notify(mut d,mut cmds,"Usage log deleted")
+            d.wipe = true
         }
         "export" => {
             let now = wallSeconds()
-            let dir = exportPath(d,rest)
-            let base = std.path.parent(dir) ?? d.home
-            let path = "$base/usage-${dayName(moment(now))}.$rest"
-            let n:u64 = 2
-            while std.sys.Fs.exists(path) ?? false {
-                path = "$base/usage-${dayName(moment(now))}-$n.$rest"
-                n += 1
-            }
+            let path = freeName("${downloads(d)}/usage-${dayName(moment(now))}",rest,d.exported)
+            let _ = d.exported.insert(path.clone())
             d.usage.exporting.push(UsageJob { dir:d.usageDir.clone(),span:usageSpans()[d.usage.range],until:now,path:path,json:rest == "json" })
         }
         _ => {}
     }
+}
+
+// The drive the question was about, if it is still the same one.
+priv fn sameDrive(meters:Vec<Meter>,wanted:Option<Meter>) -> Option<Meter> {
+    if wanted is .Some(old) {
+        if old.removableSeq == "" { return .None }
+        for m in meters { if m.key == old.key && m.removableSeq == old.removableSeq { return .Some(m.clone()) } }
+    }
+    .None
+}
+
+test "retrying an ejection never means another drive" {
+    let a = Meter { key:"disk-sdb",title:"",model:"A",color:"",label:"",subtitle:"",stats:"",removableSeq:"7" }
+    let b = a.clone()
+    b.key = "disk-sdc"
+    b.removableSeq = "8"
+    let swapped = a.clone()
+    swapped.removableSeq = "9"
+    let both:Vec<Meter> = [b,a.clone()]
+    assert sameDrive(both,.Some(a.clone())) is .Some(_)
+    assert sameDrive(both,.None) is .None
+    assert sameDrive([swapped],.Some(a.clone())) is .None
+    let fixed = a.clone()
+    fixed.removableSeq = ""
+    assert sameDrive([fixed.clone()],.Some(fixed)) is .None
+}
+
+priv fn ejectAgain(mut d:Desk,wait:bool) needs { Catalog,std.sys.Clock } {
+    if sameDrive(d.s.meters,d.ejecting) is .Some(m) {
+        d.working = true
+        d.killed = Set.new()
+        d.sheet = .None
+        d.chores.push(.Eject(m.clone(),wait))
+    } else { notify(mut d,"The drive changed. Try again.") }
 }
 
 priv fn startSetup(mut d:Desk,revert:bool) needs { Catalog } {
@@ -756,12 +822,10 @@ priv fn startSetup(mut d:Desk,revert:bool) needs { Catalog } {
     d.setup.notice = translated("Waiting for your password and running the script. You can keep using Mission Center meanwhile.")
 }
 
-priv fn react(mut d:Desk,m:Msg,mut cmds:ui.Cmds<Msg>) needs { Catalog,std.sys.Clock,std.sys.Fs,std.sys.Env } {
+priv fn react(mut d:Desk,m:Msg,mut cmds:ui.Cmds<Msg>) needs { Catalog,Calendar,std.sys.Clock,std.sys.Fs,std.sys.Env } {
     d.now = std.sys.Clock.now()/1000000
     let height = listHeight(d)
     match m {
-        .Due => d.force = d.force || !d.paused
-        .Poll => {}
         .Slide => {}
         .Sized(w,h,focused) => {
             if focused && d.theme == 0 { d.chores.push(.Scheme) }
@@ -847,7 +911,6 @@ priv fn react(mut d:Desk,m:Msg,mut cmds:ui.Cmds<Msg>) needs { Catalog,std.sys.Cl
         .PrefPage(i) => d.prefPage = i
         .Usage(which,i) => if which == 0 { d.usage.metric = i } else { d.usage.range = i }
         .UsageWho(id) => d.usage.chosen = if d.usage.chosen == id { "" } else { id.clone() }
-        .Toast(id) => if id == d.toastId { d.toast = "" }
     }
 }
 
@@ -864,7 +927,9 @@ priv fn attend(mut r:ui.app.Runner<ui.app.Main,Msg>,mut d:Desk,fresh:Vec<Picture
         let leased = r.take_slot(ix)
         if move leased is .Some(slot) {
             for p in fresh {
-                let id = if p.width > 0 { slot.sh.upload_image(p.pixels.view_of(),p.width,p.height) } else { ui.ImageId.none() }
+                // The same name keeps its place. There are only 256 of them.
+                let old = d.icons.lookup(p.name) ?? ui.ImageId.none()
+                let id = if p.width > 0 { slot.sh.replace_image(old,p.pixels.view_of(),p.width,p.height) } else { ui.ImageId.none() }
                 if !id.is_none() { d.icons.insert(p.name.clone(),id) }
             }
             if d.clipboard != "" {
@@ -901,15 +966,14 @@ pub fn main() {
             return
         }
         let base = assets()
-        let wanted:Vec<str> = []
-        for name in ["LC_ALL","LC_MESSAGES","LANG"] { if wanted.len() == 0 && (std.sys.Env.var(name) ?? "") != "" { wanted.push(std.sys.Env.var(name) ?? "") } }
-        if at(wanted,0) != "C" { for x in (std.sys.Env.var("LANGUAGE") ?? "").split(":") { if x != "" { wanted.insert(wanted.len()-1,x.clone()) ?? () } } }
+        let wanted = wantedLocales([std.sys.Env.var("LC_ALL") ?? "",std.sys.Env.var("LC_MESSAGES") ?? "",std.sys.Env.var("LANG") ?? ""],std.sys.Env.var("LANGUAGE") ?? "")
+        let zone = readZone(std.sys.Env.var("TZ") ?? "")
         let book = loadBook(if std.sys.Fs.exists("$base/build/locale") ?? false { "$base/build/locale" } else { "$base/../share/locale" },wanted)
-        provide { Catalog.Loaded(book) } { desktop(move s,nv,base) }
+        provide { Catalog.Loaded(book),Calendar.Here(move zone) } { desktop(move s,nv,base) }
     }
 }
 
-priv fn desktop(move s:Sample,nv:u64,base:str) needs { ui.WindowHost,Catalog,Nv,std.Unsafe,std.tasks.Tasks,Linux,std.sys.Fs,std.sys.Process,std.sys.Clock,std.sys.Env } {
+priv fn desktop(move s:Sample,nv:u64,base:str) needs { ui.WindowHost,Catalog,Calendar,Nv,std.Unsafe,std.tasks.Tasks,Linux,std.sys.Fs,std.sys.Process,std.sys.Clock,std.sys.Env } {
     let saved = loadSettings(configDir())
     let systemd = std.sys.Fs.exists("/run/systemd/system") ?? false
     let sorting = saved.lookup("remember") == .Some("1")
@@ -933,6 +997,7 @@ priv fn desktop(move s:Sample,nv:u64,base:str) needs { ui.WindowHost,Catalog,Nv,
         setup:findSetup(base)
         usageDir:stateDir()
         home:std.sys.Env.var("HOME") ?? "/"
+        config:std.path.parent(configDir()) ?? "/"
     }
     d.s.options = chosenOptions(d)
     listDevices(mut d)
@@ -955,24 +1020,26 @@ priv fn desktop(move s:Sample,nv:u64,base:str) needs { ui.WindowHost,Catalog,Nv,
     let rates:std.sync.Channel<Map<u64,u64>> = std.sync.Channel.new(1)
     let again:std.sync.Channel<bool> = std.sync.Channel.new(1)
     let notes:std.sync.Channel<Note> = std.sync.Channel.new(1)
-    let noted:std.sync.Channel<NoteReply> = std.sync.Channel.new(4)
+    let noted:std.sync.Channel<NoteReply> = std.sync.Channel.new(16)
     let setups:std.sync.Channel<Vec<str>> = std.sync.Channel.new(1)
     let setupDone:std.sync.Channel<SetupReply> = std.sync.Channel.new(1)
     let stop:std.sync.Channel<bool> = std.sync.Channel.new(1)
     let icons:std.sync.Channel<Vec<str>> = std.sync.Channel.new(1)
     let iconsDone:std.sync.Channel<Vec<Picture>> = std.sync.Channel.new(1)
     let home = d.home.clone()
+    let config = d.config.clone()
+    let library = std.sys.Env.var("BLOOD_CONTROL_LIBRARY_PATH") ?? ""
     let dirs = d.s.environment.dataDirs.clone()
     let logDir = d.usageDir.clone()
     scope {
         let a = fork { sampler(samples,sampled,nv) }
         let b = fork { lister(requests,listed_,systemd) }
         let c = fork { analyst(analyses,analysed) }
-        let e = fork { choreWorker(chores,replies) }
+        let e = fork { choreWorker(chores,replies,library) }
         let f = fork { monitorTraffic(rates,again) }
         let g = fork { recorder(logDir,notes,noted) }
         let h = fork { setupWorker(setups,setupDone,stop) }
-        let i = fork { iconWorker(icons,iconsDone,home,dirs) }
+        let i = fork { iconWorker(icons,iconsDone,home,config,dirs) }
         let r = ui.app.Runner.open<ui.app.Main,Msg>()
         let toned:u64 = 9
         let busy = false
@@ -983,21 +1050,28 @@ priv fn desktop(move s:Sample,nv:u64,base:str) needs { ui.WindowHost,Catalog,Nv,
             // the window to its icon.
             sh.window(ui.app.MAIN,if d.opened { "Mission Center" } else { "io.missioncenter.Blood" },std.num.clamp(savedNumber(saved,"width",1120),400,8192).to_f32(),std.num.clamp(savedNumber(saved,"height",760),400,8192).to_f32())
             sh.on_change(|n| Msg.Sized(n.w,n.h,n.focused))
-            sh.every("due",std.time.millis(pace_(d).to_i64()),.Due)
-            // Looks for answers often only while some are expected.
-            sh.every("poll",std.time.millis(if pending { 15 } else { 250 }),.Poll)
             if d.s.options.sliding && d.page == 0 && !d.paused { sh.every("slide",std.time.millis(16),.Slide) }
         },|_id,d,mut v| draw(d,mut v),|mut d,move m,mut c| react(mut d,m,mut c)) {
             let fresh:Vec<Picture> = []
             let dirty = !d.opened
             d.opened = true
+            // Nothing here draws unless something changed. Timers of the shell
+            // would draw every time.
+            let clock = std.sys.Clock.now()/1000000
+            if clock >= d.due {
+                d.due = clock+pace_(d)
+                d.now = clock
+                d.force = d.force || !d.paused
+            }
+            if d.toast != "" && clock >= d.toastUntil {
+                d.toast = ""
+                dirty = true
+            }
             // Pictures in the colour of the theme.
             let tone:u64 = if dark(d) { 1 } else { 0 }
-            if tone != toned || d.icons.len() == 0 {
+            if tone != toned {
+                fresh = pictures(base,dark(d),toned == 9)
                 toned = tone
-                d.icons = Map.new()
-                d.asked = Set.new()
-                fresh = pictures(base,dark(d))
             }
             if rates.try_recv() is .Ok(x) {
                 d.s.traffic = x.clone()
@@ -1023,28 +1097,35 @@ priv fn desktop(move s:Sample,nv:u64,base:str) needs { ui.WindowHost,Catalog,Nv,
                 if d.sheet is .Setup { d.setup.states = setupStates(d.s) }
                 let cores = if d.s.meters.len() > 0 { d.s.meters[0].cores.len() } else { 1 }
                 let on = pref(d,"log") == 1
-                let wipe = d.warned == "wipe"
-                let note = Note { on:on,wipe:wipe,now:wallSeconds(),elapsed:d.s.elapsed,every:usageEvery(d),keep:usageKeep(d) }
+                let note = Note { on:on,now:wallSeconds(),elapsed:d.s.elapsed,every:usageEvery(d),keep:usageKeep(d) }
                 if on {
                     note.load = systemLoad(d.s)
                     note.who = consumers(d.s,cores)
                 }
-                if notes.try_send(move note) is .Ok(_) { if wipe { d.warned = "" } }
+                let _ = notes.try_send(move note)
                 dirty = true
             }
+            if d.wipe && notes.try_send(Note { wipe:true }) is .Ok(_) { d.wipe = false }
             if noted.try_recv() is .Ok(n) {
+                if n.wiped is .Some(all) {
+                    notify(mut d,if all { "Usage log deleted" } else { "Some records could not be deleted." })
+                    dirty = true
+                }
                 dirty = dirty || n.revision != d.revision || n.locked != d.recording
                 d.recording = n.locked
                 d.revision = n.revision
-                if n.warning != "" && n.warning != d.warned { d.toast = translated(n.warning) }
-                if d.warned != "wipe" { d.warned = n.warning.clone() }
+                if n.warning != "" && n.warning != d.warned { notify(mut d,n.warning) }
+                d.warned = n.warning.clone()
             }
             if d.page == 2 && !d.listing && (d.unitsAt == 0 || diff(d.now,d.unitsAt) >= 4000) {
                 // The unit list alone is quick, so it comes first. Unit files
                 // take seconds on some systems and follow after.
-                let reload = d.units.len() > 0 && (d.filesAt == 0 || diff(d.now,d.filesAt) > 300000)
+                let reload = d.services.ready && (d.wantFiles || diff(d.now,d.filesAt) > 300000)
                 d.unitsAt = std.num.max(d.now,1)
-                if reload { d.filesAt = d.now }
+                if reload {
+                    d.filesAt = d.now
+                    d.wantFiles = false
+                }
                 if requests.try_send(UnitRequest { known:d.unitFiles.clone(),reload:reload }) is .Ok(_) { d.listing = true }
             }
             if d.listing && listed_.try_recv() is .Ok(x) {
@@ -1053,7 +1134,9 @@ priv fn desktop(move s:Sample,nv:u64,base:str) needs { ui.WindowHost,Catalog,Nv,
                 attachServices(mut d.units,d.s.processes,false)
                 attachServices(mut d.units,d.s.processes,true)
                 d.listing = false
-                if d.filesAt == 0 { d.unitsAt = 0 }
+                // An empty answer is an answer: only the first one is followed up.
+                if !d.services.ready { d.unitsAt = 0 }
+                d.services.ready = true
                 arrange(mut d)
                 dirty = true
             }
@@ -1077,11 +1160,16 @@ priv fn desktop(move s:Sample,nv:u64,base:str) needs { ui.WindowHost,Catalog,Nv,
                     let _ = again.try_send(true)
                     d.force = true
                 }
-                if !(d.sheet is .Setup) { d.toast = translated(brief) }
+                if !(d.sheet is .Setup) { notify(mut d,brief) }
                 dirty = true
             }
             usageWork(mut d,analyses,analysed,mut dirty)
-            // Icons of applications are looked up when they first appear.
+            // Icons of applications are looked up when they first appear, and
+            // again when desktop entries changed.
+            if d.s.launchers.stamp != d.launchersAt {
+                d.launchersAt = d.s.launchers.stamp
+                d.asked = Set.new()
+            }
             if !loading {
                 let need:Vec<str> = []
                 for x in d.s.apps { if !d.asked.contains(x.id) && need.len() < 24 { need.push(x.id.clone()) } }
@@ -1094,11 +1182,17 @@ priv fn desktop(move s:Sample,nv:u64,base:str) needs { ui.WindowHost,Catalog,Nv,
                 loading = false
                 for p in x { fresh.push(p.clone()) }
             }
-            pending = d.sampling || d.listing || busy || loading || d.setup.running || d.usage.busy != "" || d.chores.len() > 0
+            pending = d.sampling || loading || d.usage.busy != "" || d.chores.len() > 0 || d.wipe
+            // Answers are looked for often only while some are expected soon.
+            let soon = std.num.max(diff(d.due,std.sys.Clock.now()/1000000),1)
+            r.set_idle_wait_ms(std.num.min(if pending { 15 } else if d.setup.running || d.listing || busy { 60 } else { 250 },soon))
             if dirty { r.invalidate(ui.app.MAIN) }
             attend(mut r,mut d,fresh)
         }
         r.close()
+        save(d)
+        // A deletion that was asked for still happens.
+        if d.wipe { let _ = notes.send(Note { wipe:true }) }
         std.sync.Channel.close(samples)
         std.sync.Channel.close(requests)
         std.sync.Channel.close(analyses)
@@ -1108,14 +1202,19 @@ priv fn desktop(move s:Sample,nv:u64,base:str) needs { ui.WindowHost,Catalog,Nv,
         std.sync.Channel.close(setups)
         std.sync.Channel.close(stop)
         std.sync.Channel.close(icons)
-        save(d)
-        std.tasks.Task.join_ok(move a)
-        std.tasks.Task.join_ok(move b)
+        std.sync.Channel.close(noted)
+        std.sync.Channel.close(analysed)
+        // The log is written, exports are complete, and the programs started
+        // for them have ended. Everything else may be waiting for a password
+        // or a slow program, which must not keep a closed window alive.
         std.tasks.Task.join_ok(move c)
-        std.tasks.Task.join_ok(move e)
         std.tasks.Task.join_ok(move f)
         std.tasks.Task.join_ok(move g)
         std.tasks.Task.join_ok(move h)
+        std.sys.Process.exit(0u8)
+        std.tasks.Task.join_ok(move a)
+        std.tasks.Task.join_ok(move b)
+        std.tasks.Task.join_ok(move e)
         std.tasks.Task.join_ok(move i)
     }
     std.sync.Channel.release(move samples)
@@ -1137,18 +1236,19 @@ priv fn desktop(move s:Sample,nv:u64,base:str) needs { ui.WindowHost,Catalog,Nv,
     std.sync.Channel.release(move iconsDone)
 }
 
-priv fn finished(mut d:Desk,x:Reply) needs { Catalog,std.sys.Fs } {
+priv fn finished(mut d:Desk,x:Reply) needs { Catalog,std.sys.Fs,std.sys.Clock } {
     match x.kind {
         "system" => d.system = x.text.clone()
         "scheme" => if x.known { d.systemDark = x.dark }
         "act" => {
-            d.toast = translated(if x.text == "" { "Done" } else { x.text.clone() })
+            notify(mut d,if x.text == "" { "Done" } else { x.text.clone() })
             d.force = true
             d.unitsAt = 0
-            d.filesAt = 0
+            d.wantFiles = true
         }
         "network" => if x.text != "" { d.ask = .Some(Ask { title:translated("Network Settings"),text:translated(x.text) }) }
-        "details" => {
+        // Someone may have opened another row since.
+        "details" => if x.key == d.details.key {
             let text = x.text.clone()
             listing(mut text,"Recent log entries",x.more)
             d.details.text = move text
@@ -1157,7 +1257,7 @@ priv fn finished(mut d:Desk,x:Reply) needs { Catalog,std.sys.Fs } {
         }
         "smart" => {
             d.working = false
-            if x.text == "" { d.ask = .Some(Ask { title:translated("Failed To Get SMART Data"),text:"There was a problem fetching SMART data. Try running from the command line to get more information.\n\nsudo smartctl -a /dev/${if d.key.len() > 5 { d.key[5..d.key.len()].clone() } else { "" }}" }) }
+            if x.text == "" { d.ask = .Some(Ask { title:translated("Failed To Get SMART Data"),text:"There was a problem fetching SMART data. Try running from the command line to get more information.\n\nsudo smartctl -a /dev/${if x.key.len() > 5 { x.key[5..x.key.len()].clone() } else { "" }}" }) }
             else {
                 d.factsTitle = "Smart Data"
                 d.facts = x.text.clone()
@@ -1167,11 +1267,11 @@ priv fn finished(mut d:Desk,x:Reply) needs { Catalog,std.sys.Fs } {
         "eject" => {
             d.working = false
             d.force = true
-            if x.ejection.done { d.toast = translated(x.ejection.message) }
+            if x.ejection.done { notify(mut d,x.ejection.message) }
             else if x.ejection.blockers.len() == 0 { d.ask = .Some(Ask { title:translated("Failed To Eject"),text:x.ejection.message.clone() }) }
             else {
                 d.blockers = [r.clone() for r in d.s.processes if x.ejection.blockers.contains("${r.pid}")]
-                let id = if d.key.starts_with("disk-") { d.key[5..d.key.len()].clone() } else { "" }
+                let id = if x.key.starts_with("disk-") { x.key[5..x.key.len()].clone() } else { "" }
                 let mounts = mountPoints(id,read("/proc/mounts"))
                 d.blockerFiles = [openFiles("${r.pid}",mounts) for r in d.blockers]
                 d.sheet = .Eject
@@ -1197,7 +1297,7 @@ priv fn usageWork(mut d:Desk,jobs:std.sync.Channel<UsageJob>,done:std.sync.Chann
         d.usage.busy = ""
         dirty = true
         if x.path != "" {
-            if x.exported is .Some(count) { d.toast = "Exported $count entries to ${x.path}" }
+            if x.exported is .Some(count) { notify(mut d,"Exported $count entries to ${x.path}") }
             else { d.ask = .Some(Ask { title:translated("Export Failed"),text:"The file could not be written." }) }
         } else if x.key == key {
             d.usage.key = key.clone()

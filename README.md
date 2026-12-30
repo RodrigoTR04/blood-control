@@ -1,6 +1,6 @@
 # Mission Center in Blood
 
-A Linux desktop system monitor written in [Blood](https://github.com/anomalyco/blood). The window is drawn on the graphics card by Blood's own `ui` package, without GTK or another toolkit, and animations follow the refresh rate of the display. It reads Linux procfs and sysfs directly and uses system tools for additional device information and service management.
+A Linux desktop system monitor written in [Blood](https://github.com/anomalyco/blood). The window is drawn on the graphics card by Blood's own `ui` package, without GTK or another toolkit, and animations follow the refresh rate of the display. Sliding graphs, which are off by default, move 60 times a second. It reads Linux procfs and sysfs directly and uses system tools for additional device information and service management.
 
 This independent port follows [Mission Center at 480f2c0](https://gitlab.com/mission-center-devs/mission-center/-/tree/480f2c0c82439e9d026717f2b0368e492e4e0674). The application code is new. The icons, translations and GPL license text come from Mission Center. Application detection is ported from its app-rummage library, see [the license](vendor/app-rummage/LICENSE). Copyright belongs to the respective contributors. Distributed under GPL-3.0-or-later, see [COPYING](COPYING).
 
@@ -8,7 +8,7 @@ This independent port follows [Mission Center at 480f2c0](https://gitlab.com/mis
 
 Use Linux with a Vulkan driver, glibc 2.36 or newer for the pidfd functions, Blood 0.0.26, Clang 19+, GNU Make, curl and unzip. Install the development packages of Wayland, XCB, xkbcommon, FreeType, HarfBuzz, Fontconfig, libdrm, GBM and udev.
 
-Blood's `ui` package draws through [wgpu-native](https://github.com/gfx-rs/wgpu-native). The build downloads a pinned release once and verifies its checksum. Blood only accepts such libraries from the system, so the compiler runs in a user namespace that shows the download in `/usr/local`. Nothing outside the cache directory changes. Where user namespaces are not allowed, copy the library to `/usr/local` as the message says. Run `make prepare` before invoking Blood directly on a new checkout.
+Blood's `ui` package draws through [wgpu-native](https://github.com/gfx-rs/wgpu-native). The build downloads a pinned release once and verifies the checksums of the archive and the library. Blood only accepts such libraries from the system, so the compiler runs in a user namespace that shows the download on top of `/usr/local`. Nothing outside the cache directory changes. Where user namespaces are not allowed, copy the library to `/usr/local` as the message says. Run `make prepare` before invoking Blood directly on a new checkout.
 
 ```sh
 make
@@ -21,7 +21,7 @@ The snapshot option samples twice and prints a summary, including the running ap
 ## Using the monitor
 
 - **Performance** charts CPU, memory, drives, networks, GPUs, NPUs, fans and batteries. The right panel lists current readings. A solid or dashed marker beside a reading matches its trace. The pencil above the device list reorders and hides devices, also by dragging.
-- **Apps** lists running desktop applications by the same rules as upstream, followed by all processes. An application is a visible desktop entry. It counts as running when its systemd unit has processes, or when a process runs the executable that its entry launches. Its numbers cover the whole process subtree. Hidden entries, such as autostarted helpers, only appear as processes. New and changed entries are noticed right away. The process list starts below the first process, so it leaves out the service manager itself and kernel threads. CPU usage counts 100% per fully occupied logical CPU unless scaled to the core count in Preferences.
+- **Apps** lists running desktop applications by the same rules as upstream, followed by all processes. An application is a visible desktop entry. It counts as running when its systemd unit has processes, or when a process runs the executable that its entry launches. Its numbers cover the whole process subtree. Hidden entries, such as autostarted helpers, only appear as processes. New and replaced entries are noticed with the next sample, entries edited in place within a few seconds. The process list starts below the first process, so it leaves out the service manager itself and kernel threads. CPU usage counts 100% per fully occupied logical CPU unless scaled to the core count in Preferences.
 - **Services** lists user and system services, sockets and mounts from systemd, or OpenRC services, with their processes nested below. The buttons above the table filter by state.
 - Right-click a graph to change what the CPU, memory and GPU pages plot. Drives with SMART support show their attributes through UDisks. If a drive cannot be ejected, a dialog lists the programs that keep it busy.
 - Click a column title to sort. Right-click it to move or hide the column. **View** switches the tree and picks columns. Columns that do not fit are left out. Right-click a row for every action, double-click it for details.
@@ -31,6 +31,8 @@ The snapshot option samples twice and prints a summary, including the running ap
 Preferences are stored under `$XDG_CONFIG_HOME/blood-control` or `~/.config/blood-control`.
 
 The desktop draws the title bar. Compositors that leave this to applications, such as GNOME's on Wayland, show the window without one.
+
+The size of the window is remembered, but not whether it was maximized, as Blood's `ui` package cannot tell yet.
 
 The colours follow the desktop's light or dark style unless the main menu says otherwise. Icons of applications come from the desktop's icon theme.
 

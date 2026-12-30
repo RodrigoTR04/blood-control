@@ -160,7 +160,7 @@ priv fn sheetGround(k:Look) -> ui.Color { if k.dark { ui.Color.from_rgb(0x2a2a2e
 // click beside it or Escape closes it.
 priv fn frame(mut v:ui.View<Msg>,key:str,width:f32,k:Look,body:|mut ui.View<Msg>| -> ()) {
     v.stack(key,ui.Box { h:.Fill,style:v.style(ui.Style { overlay:true,bg:.Some(ui.Color.from_rgb(0u32,if k.dark { 0.55 } else { 0.35 })),fade_enter:true,fade_exit:true }) }) { mut v =>
-        keys(mut v,false)
+        overlayKeys(mut v)
         v.rect("beside",ui.Box { h:.Fill })
         v.on_click(.Do("close"))
         v.col("place",ui.Box { h:.Fill,align:.Center,justify:.Center }) { mut v =>
@@ -307,7 +307,7 @@ priv fn popup(mut v:ui.View<Msg>,a:Anchor,items:Vec<Item>,at:u64,k:Look,least:f3
     let from = if above { a.top-gap-height } else { std.num.max(std.num.min(a.bottom+gap,size.h-height-8.0),8.0) }
     let ground = if k.dark { ui.Color.from_rgb(0x36363au32,1.0) } else { ui.Color.from_rgb(0xffffffu32,1.0) }
     v.stack("menu",ui.Box { h:.Fill,style:v.style(ui.Style { overlay:true }) }) { mut v =>
-        keys(mut v,false)
+        overlayKeys(mut v)
         v.key(ui.KeyIn.Down,ui.Mods {},.MenuStep(false))
         v.key(ui.KeyIn.Up,ui.Mods {},.MenuStep(true))
         v.key(ui.KeyIn.Tab,ui.Mods {},.MenuStep(false))
@@ -338,6 +338,14 @@ priv fn popup(mut v:ui.View<Msg>,a:Anchor,items:Vec<Item>,at:u64,k:Look,least:f3
             }
         }
     }
+}
+
+// Behind a dialog or menu only leaving is left. Its other shortcuts would act on
+// what the dialog covers.
+priv fn overlayKeys(mut v:ui.View<Msg>) {
+    v.key(ui.KeyIn.Escape,ui.Mods {},.Do("escape"))
+    v.key(ui.KeyIn.Char { ch:'q' },ui.Mods { cmd:true },.Do("quit"))
+    v.key(ui.KeyIn.Char { ch:'w' },ui.Mods { cmd:true },.Do("quit"))
 }
 
 // A button that opens a list of choices below itself.
