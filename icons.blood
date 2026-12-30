@@ -38,12 +38,12 @@ priv fn shape(name:str) -> str {
 // Our name for a picture and its file. Those in colour keep their colours.
 priv fn pictureFiles() -> Vec<Vec<str>> {
     [
-        ["background","mc-app-background-symbolic"],["reset","mc-arrow-circular-top-right-symbolic"],["kill","mc-cross-small-circle-filled-symbolic"],
-        ["details","mc-details-symbolic"],["edit","mc-edit-symbolic"],["external","mc-external-link-symbolic"],["view","mc-general-properties-symbolic"],
-        ["info","mc-info-outline-symbolic"],["collapse","mc-list-collapse-symbolic"],["hide-all","mc-list-disable-all-symbolic"],["drag","mc-list-drag-handle-symbolic"],
-        ["show-all","mc-list-enable-all-symbolic"],["expand","mc-list-expand-symbolic"],["apps","mc-overlapping-windows-symbolic"],["lock","mc-padlock-symbolic"],
-        ["sidebar","mc-sidebar-toggle-left-symbolic"],["speed","mc-speedometer-symbolic"],
-        ["state0","mc-service-running"],["state1","mc-service-failed"],["state2","mc-service-stopped"],["state3","mc-service-disabled"]
+        ["background","bc-app-background-symbolic"],["reset","bc-arrow-circular-top-right-symbolic"],["kill","bc-cross-small-circle-filled-symbolic"],
+        ["details","bc-details-symbolic"],["edit","bc-edit-symbolic"],["external","bc-external-link-symbolic"],["view","bc-general-properties-symbolic"],
+        ["info","bc-info-outline-symbolic"],["collapse","bc-list-collapse-symbolic"],["hide-all","bc-list-disable-all-symbolic"],["drag","bc-list-drag-handle-symbolic"],
+        ["show-all","bc-list-enable-all-symbolic"],["expand","bc-list-expand-symbolic"],["apps","bc-overlapping-windows-symbolic"],["lock","bc-padlock-symbolic"],
+        ["sidebar","bc-sidebar-toggle-left-symbolic"],["speed","bc-speedometer-symbolic"],
+        ["state0","bc-service-running"],["state1","bc-service-failed"],["state2","bc-service-stopped"],["state3","bc-service-disabled"]
     ]
 }
 
@@ -98,7 +98,7 @@ priv fn pictures(base:str,dark:bool,all:bool) -> Vec<Picture> needs { std.sys.Fs
         }
         out.push(move p)
     }
-    if all { out.push(drawn("logo",small("$dir/apps/io.missioncenter.Blood.svg").view_of(),192)) }
+    if all { out.push(drawn("logo",small("$dir/apps/io.github.rodrigotr04.bloodcontrol.svg").view_of(),192)) }
     out
 }
 

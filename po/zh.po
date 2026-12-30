@@ -5,13 +5,12 @@
 #
 msgid ""
 msgstr ""
-"Project-Id-Version: missioncenter\n"
+"Project-Id-Version: blood-control\n"
 "Report-Msgid-Bugs-To: \n"
 "POT-Creation-Date: 2026-11-25 11:51+0200\n"
 "PO-Revision-Date: 2026-11-30 11:51+0000\n"
 "Last-Translator: 宇钟 <theyearthewas@users.noreply.hosted.weblate.org>\n"
-"Language-Team: Chinese (Simplified Han script) <https://hosted.weblate.org/"
-"projects/mission-center/mission-center/zh_Hans/>\n"
+"Language-Team: Chinese (Simplified Han script)\n"
 "Language: zh\n"
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
@@ -19,12 +18,6 @@ msgstr ""
 "Plural-Forms: nplurals=1; plural=0;\n"
 "X-Generator: Weblate 2026.12.dev0\n"
 
-#: data/io.missioncenter.MissionCenter.desktop.in:2
-#: data/io.missioncenter.MissionCenter.metainfo.xml.in:4
-msgid "Mission Center"
-msgstr "任务中心"
-
-#: data/io.missioncenter.MissionCenter.desktop.in:9
 msgid ""
 "Task manager;Resource monitor;System monitor;Processor;Processes;Performance "
 "monitor;CPU;GPU;Disc;Disk;Memory;Network;Utilisation;Utilization;Service;Services;Service "
@@ -33,15 +26,9 @@ msgstr ""
 "任务管理器;资源监视器;系统监视器;处理器;进程管理;性能监视器;光盘;磁盘;硬盘;固"
 "态;内存;网络;占用;使用率;利用率;服务;服务管理器;服务列表;系统服务;用户服务;"
 
-#: data/io.missioncenter.MissionCenter.metainfo.xml.in:6
-msgid "Mission Center Developers"
-msgstr "任务中心开发者"
-
-#: data/io.missioncenter.MissionCenter.metainfo.xml.in:17
 msgid "Monitor system resource usage"
 msgstr "监控系统资源使用情况"
 
-#: data/io.missioncenter.MissionCenter.metainfo.xml.in:19
 msgid ""
 "Monitor your CPU, Memory, Disk, Network and GPU usage, accompanied by a per "
 "app and process breakdown of these statistics"
@@ -49,15 +36,12 @@ msgstr ""
 "监控您的处理器、内存、硬盘、网络和显卡使用情况，同时附上这些信息按应用和进程"
 "的统计"
 
-#: data/io.missioncenter.MissionCenter.metainfo.xml.in:20
 msgid "Features:"
 msgstr "功能："
 
-#: data/io.missioncenter.MissionCenter.metainfo.xml.in:22
 msgid "Monitor overall or per-thread CPU usage"
 msgstr "监控整体或每个线程的处理器使用情况"
 
-#: data/io.missioncenter.MissionCenter.metainfo.xml.in:23
 msgid ""
 "See system process, thread, and handle count, uptime, clock speed (base and "
 "current), cache sizes"
@@ -65,23 +49,18 @@ msgstr ""
 "查看系统进程、线程和句柄数量、运行时间、时钟频率（基本频率和当前频率）、缓存"
 "大小"
 
-#: data/io.missioncenter.MissionCenter.metainfo.xml.in:24
 msgid "Monitor RAM and Swap usage"
 msgstr "监控内存和交换空间使用情況"
 
-#: data/io.missioncenter.MissionCenter.metainfo.xml.in:25
 msgid "See a breakdown of how the memory is being used by the system"
 msgstr "查看系统内存使用情况的详细分析"
 
-#: data/io.missioncenter.MissionCenter.metainfo.xml.in:26
 msgid "Monitor Disk utilization and transfer rates"
 msgstr "监控磁盘使用情况和传输速率"
 
-#: data/io.missioncenter.MissionCenter.metainfo.xml.in:27
 msgid "Monitor network utilization and transfer speeds"
 msgstr "监控网络使用情况和传输速度"
 
-#: data/io.missioncenter.MissionCenter.metainfo.xml.in:28
 msgid ""
 "See network interface information such as network card name, connection type "
 "(Wi-Fi or Ethernet), wireless speeds and frequency, hardware address, IP "
@@ -90,7 +69,6 @@ msgstr ""
 "查看网络接口信息，如网卡名称、连接类型（Wi-Fi 或以太网）、无线速度和频率、硬"
 "件地址、IP 地址"
 
-#: data/io.missioncenter.MissionCenter.metainfo.xml.in:31
 msgid ""
 "Monitor overall GPU usage, video encoder and decoder usage, memory usage and "
 "power consumption, powered by the popular NVTOP project"
@@ -98,315 +76,239 @@ msgstr ""
 "监控显卡整体使用情况，视频编码器和解码器使用情况，显存使用情况和功耗，由知名"
 "项目 NVTOP 提供支持"
 
-#: data/io.missioncenter.MissionCenter.metainfo.xml.in:34
 msgid "Monitor system fans"
 msgstr "监控系统风扇"
 
-#: data/io.missioncenter.MissionCenter.metainfo.xml.in:35
 msgid "Monitor battery charge and see detailed battery information"
 msgstr "监控电池电量并查看详细的电池信息"
 
-#: data/io.missioncenter.MissionCenter.metainfo.xml.in:36
 msgid "See a breakdown of resource usage by app and process"
 msgstr "查看应用和进程的资源使用详细信息"
 
-#: data/io.missioncenter.MissionCenter.metainfo.xml.in:37
 msgid "View and control system services using systemd or OpenRC"
 msgstr "使用 systemd 或 OpenRC 查看和控制系统服务"
 
-#: data/io.missioncenter.MissionCenter.metainfo.xml.in:38
 msgid "Supports a minified summary view for simple monitoring"
 msgstr "支持缩小的摘要视图以进行简单监控"
 
-#: data/io.missioncenter.MissionCenter.metainfo.xml.in:39
 msgid ""
 "Use hardware accelerated rendering for all the graphs in an effort to reduce "
 "CPU and overall resource usage"
 msgstr "对所有图形使用硬件加速渲染，以期减少处理器和整体资源占用"
 
-#: data/io.missioncenter.MissionCenter.metainfo.xml.in:43
 msgid "Limitations (there is ongoing work to overcome all of these):"
 msgstr "限制（目前正在努力克服这些限制）："
 
-#: data/io.missioncenter.MissionCenter.metainfo.xml.in:45
 msgid ""
 "Per-process network monitoring requires manual setup, see the project wiki "
 "for more information"
 msgstr "按进程进行网络监控需要手动配置，更多信息请参阅项目维基"
 
-#: data/io.missioncenter.MissionCenter.metainfo.xml.in:46
 msgid "Intel GPU monitoring is only supported for Broadwell and later GPUs"
 msgstr "英特尔显卡监控仅支持 Broadwell 及更高版本的显卡"
 
-#: data/io.missioncenter.MissionCenter.metainfo.xml.in:48
 msgid "Comments, suggestions, bug reports and contributions welcome"
 msgstr "欢迎提供评论、建议、缺陷报告和贡献"
 
-#: data/io.missioncenter.MissionCenter.metainfo.xml.in:69
 msgid "Per-thread CPU utilization and detailed processor information"
 msgstr "每个线程的CPU利用率及详细的处理器信息"
 
-#: data/io.missioncenter.MissionCenter.metainfo.xml.in:73
 msgid "RAM and swap usage, memory composition and memory module details"
 msgstr "RAM 和交换空间的使用情况, 内存构成以及内存模块详细信息"
 
-#: data/io.missioncenter.MissionCenter.metainfo.xml.in:77
 msgid "Activity, transfer rates and capacity for each storage device"
 msgstr "各存储设备的活动情况、传输速率和容量"
 
-#: data/io.missioncenter.MissionCenter.metainfo.xml.in:82
 msgid "Ethernet throughput, with adapter, hardware address and IP details"
 msgstr "以太网吞吐量，包括信号强度、频率和 IP 详细信息"
 
-#: data/io.missioncenter.MissionCenter.metainfo.xml.in:86
 msgid "Wi-Fi throughput, with signal strength, frequency and IP details"
 msgstr "Wi-Fi 吞吐量，包括信号强度、频率和 IP 详细信息"
 
-#: data/io.missioncenter.MissionCenter.metainfo.xml.in:90
 msgid ""
 "GPU utilization, video encoding and decoding, memory usage and power draw"
 msgstr "GPU利用率, 视频编码与解码, 内存使用情况及功耗"
 
-#: data/io.missioncenter.MissionCenter.metainfo.xml.in:94
 msgid "Fan speed and temperature history for every fan in the system"
 msgstr "系统中每个风扇的风扇转速和温度历史记录"
 
-#: data/io.missioncenter.MissionCenter.metainfo.xml.in:98
 msgid "Resource usage broken down by running apps and processes"
 msgstr "按运行中的应用程序和进程划分的资源使用情况"
 
-#: data/io.missioncenter.MissionCenter.metainfo.xml.in:103
 msgid ""
 "System services tab, showing the list of running services and associated "
 "actions"
 msgstr "“系统服务”选项卡，显示正在运行的服务列表及相关操作"
 
-#: data/io.missioncenter.MissionCenter.metainfo.xml.in:108
 msgid "The CPU page using the dark color scheme"
 msgstr "CPU页面采用深色配色"
 
-#: data/io.missioncenter.MissionCenter.metainfo.xml.in:113
 msgid "The disk page using the dark color scheme"
 msgstr "磁盘页面采用深色配色"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:46
 msgid "Which page is shown on application startup"
 msgstr "应用程序启动时显示的页面"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:51
 msgid "Interface Style"
 msgstr "界面风格"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:52
 msgid "If light or dark interface style should be used"
 msgstr "应使用亮色或是暗色界面风格"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:58
 msgid "DEPRECATED! NO LONGER IN USE!"
 msgstr "已废弃！不再使用！"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:64
 msgid ""
 "How fast should the data be refreshed and the UI updated (in increments of "
 "50ms)"
 msgstr "应该以多快的速度刷新数据和用户界面（以 50 毫秒为增量）"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:70
 msgid "How many points should be displayed on each chart?"
 msgstr "每个图表上应该显示多少个点？"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:75
 msgid "Whether or not to use bits or bytes (default) for memory"
 msgstr "是否为内存改用比特或字节（默认）"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:80
 msgid "Whether or not to use base-10 or base-2 (default) for memory"
 msgstr "是否为内存改用 10 进制或 2 进制（默认）"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:85
 msgid "Whether or not to use bits or bytes (default) for drive speed + size"
 msgstr "是否为驱动器速度和大小改用比特或字节（默认）"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:90
 msgid ""
 "Whether or not to use base-10 or base-2 (default) for drive speed + size"
 msgstr "是否为驱动器速度和大小改用 10 进制或 2 进制（默认）"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:95
 msgid "Whether or not to use bits (default) or Bytes for network speed"
 msgstr "是否为网络速度使用比特（默认）或字节"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:100
 msgid "Whether or not to use base-10 (default) or base-2 for network speed"
 msgstr "是否为网络速度使用 10 进制（默认）或 2 进制"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:105
 msgid ""
 "Whether to set graph max to interface max (false) or the max observed (true)"
 msgstr "将图形最大值设置为接口最大值 （false） 或是观察到的最大值 （true）"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:110
 #: resources/ui/preferences/apps_services_page.blp:36
 msgid "Parent and child process stats are shown individually or merged upwards"
 msgstr "分别显示或合并显示父进程和子进程的统计信息"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:115
 msgid "Column sorting is persisted across app restarts"
 msgstr "列排序在应用程序重新启动后保持不变"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:120
 msgid "Column order is persisted across app restarts"
 msgstr "列排序在应用程序重新启动后保持不变"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:125
 msgid ""
 "Show CPU usage for Apps and Processes scaled to the number of available cores"
 msgstr "显示按可用核心数缩放的应用和进程的处理器占用"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:130
 msgid "Show a separator between each column in the Apps view"
 msgstr "在应用视图中每列之间显示分隔符"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:135
 msgid "Gray out values that equal zero in the Apps view"
 msgstr "在应用视图中使等于零的数值变灰"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:140
 msgid ""
 "Show apps, processes and services as a tree, nesting child processes under "
 "their parents"
 msgstr "以树形结构显示应用程序、进程和服务，并将子进程嵌套在父进程之下"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:145
 msgid "The column name by which the Apps page view is sorted"
 msgstr "应用页面视图排序所依据的列名称"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:150
 msgid "The sorting direction of the Apps page view"
 msgstr "应用页面视图的排序方向"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:155
 msgid "The order of columns in the Apps page view"
 msgstr "应用页面视图中列的排序"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:160
 msgid "The column name by which the Services page view is sorted"
 msgstr "服务页面视图排序所依据的列名称"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:165
 msgid "The sorting direction of the Services page view"
 msgstr "服务页面视图的排序方向"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:170
 msgid "The order of columns in the Services page view"
 msgstr "服务页面视图中列的排序"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:176
 msgid "Which graph is shown on the CPU performance page"
 msgstr "在处理器性能页面上展示哪个图表"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:182
 msgid "Which graph is shown on the bottom graph of the CPU performance page"
 msgstr "在处理器性能页面的底部图表上展示哪个图表"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:187
 msgid "Show kernel times in the CPU graphs"
 msgstr "在处理器图表中显示内核时钟"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:192
 msgid "Which page is shown on application startup, in the performance tab"
 msgstr "在性能标签下，应用程序启动时展示的页面"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:198
 msgid "Should performance graphs be smooth or jagged"
 msgstr "性能图表应该是平滑的还是锯齿状的"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:203
 msgid "Should graphs be animated"
 msgstr "图表应是动画化的"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:208
 msgid "Show CPU information by default"
 msgstr "默认显示处理器信息"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:213
 msgid "Show memory information by default"
 msgstr "默认显示内存信息"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:218
 #: resources/ui/preferences/performance_page.blp:70
 msgid "Show disk information by default"
 msgstr "默认显示磁盘信息"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:223
 #: resources/ui/preferences/performance_page.blp:75
 msgid "Show network information by default"
 msgstr "默认显示网络信息"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:228
 msgid "Show wired network devices by default"
 msgstr "默认显示有线网络设备"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:233
 msgid "Show wireless network devices by default"
 msgstr "默认显示无线网络设备"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:238
 msgid "Show VPN network devices by default"
 msgstr "默认显示 VPN 网络设备"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:243
 msgid "Show virtual network devices (Docker, Multipass, Bridge) by default"
 msgstr "默认显示虚拟网络设备（Docker、Multipass、网桥）"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:248
 msgid "Show other network devices (Bluetooth, InfiniBand, WWAN) by default"
 msgstr "默认显示其它网络设备（蓝牙、无限带宽、WWAN）"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:253
 #: resources/ui/preferences/performance_page.blp:103
 msgid "Show GPU information by default"
 msgstr "默认显示显卡信息"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:258
-#: data/io.missioncenter.MissionCenter.gschema.xml:263
 #: resources/ui/preferences/performance_page.blp:108
 msgid "Show fan information by default"
 msgstr "默认显示风扇信息"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:268
 msgid "Show the mem composition widget"
 msgstr "显示内存组成小部件"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:273
 msgid "Show the swap graph"
 msgstr "显示交换空间图表"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:279
 msgid "Middle Graph's Content and visibility"
 msgstr "中部图表的内容和可见性"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:285
 msgid "Bottom Graph's Content and visibility"
 msgstr "底部图表的内容和可见性"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:291
 msgid "The ordering of entries in the application sidebar"
 msgstr "应用程序侧边栏中的条目顺序"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:297
 msgid "Graphs that should be hidden in the application sidebar"
 msgstr "在应用程序侧边栏中应隐藏的图表"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:302
 msgid ""
 "Per-device visibility overrides (semicolon-separated name:show or name:hide "
 "entries)"
 msgstr "单设备可见性覆盖规则（以分号分隔的 名称:显示 或 名称:隐藏条目）"
-
-#: data/io.missioncenter.MissionCenter.gschema.xml:307
-msgid "If it's your first time running Mission Center"
-msgstr "如果你是首次运行Mission Center"
 
 #: resources/ui/apps_page/page.blp:87
 msgid "Collapse all apps and processes"
@@ -2015,10 +1917,6 @@ msgstr "打开_Wiki"
 msgid "Show _First Run Dialog"
 msgstr "显示初次运行对话框(_F)"
 
-#: resources/ui/window.blp:262
-msgid "_About Mission Center"
-msgstr "关于任务中心(_A)"
-
 #: src/apps_page/mod.rs:294
 #, rust-format
 msgid "{} Running App"
@@ -2639,14 +2537,6 @@ msgstr "应用"
 msgid "Copy logs to clipboard"
 msgstr "复制日志到剪贴板"
 
-#: src/first_run_dialog.rs:139
-msgid ""
-"Mission Center is installed as a Snap package, which runs in a sandbox that "
-"can't change system settings. Per-process network usage is unavailable in "
-"the Snap package. The wiki describes how to enable CPU power draw and fan "
-"readings on the host."
-msgstr ""
-
 #: src/first_run_dialog.rs:157
 #, rust-format
 msgid "The additional setup is unavailable: {}"
@@ -2670,10 +2560,6 @@ msgstr ""
 msgid ""
 "Restart your computer at your earliest convenience to fully revert the "
 "changes."
-msgstr ""
-
-#: src/first_run_dialog.rs:323
-msgid "Restart Mission Center to apply changes?"
 msgstr ""
 
 #: src/first_run_dialog.rs:325

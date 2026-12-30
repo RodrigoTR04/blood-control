@@ -5,13 +5,12 @@
 #
 msgid ""
 msgstr ""
-"Project-Id-Version: missioncenter\n"
+"Project-Id-Version: blood-control\n"
 "Report-Msgid-Bugs-To: \n"
 "POT-Creation-Date: 2026-11-25 11:51+0200\n"
 "PO-Revision-Date: 2026-11-26 09:53+0200\n"
 "Last-Translator: Romeo Calota <mail@romeocalota.me>\n"
-"Language-Team: Romanian <https://hosted.weblate.org/projects/mission-center/"
-"mission-center/ro/>\n"
+"Language-Team: Romanian\n"
 "Language: ro\n"
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
@@ -20,12 +19,6 @@ msgstr ""
 "20)) ? 1 : 2;\n"
 "X-Generator: Weblate 5.12-dev\n"
 
-#: data/io.missioncenter.MissionCenter.desktop.in:2
-#: data/io.missioncenter.MissionCenter.metainfo.xml.in:4
-msgid "Mission Center"
-msgstr "Mission Center"
-
-#: data/io.missioncenter.MissionCenter.desktop.in:9
 msgid ""
 "Task manager;Resource monitor;System monitor;Processor;Processes;Performance "
 "monitor;CPU;GPU;Disc;Disk;Memory;Network;Utilisation;Utilization;Service;Services;Service "
@@ -37,15 +30,9 @@ msgstr ""
 "de servicii;Listă de servicii;Servicii de sistem;Servicii "
 "utilizator;systemd;systemctl"
 
-#: data/io.missioncenter.MissionCenter.metainfo.xml.in:6
-msgid "Mission Center Developers"
-msgstr "Dezvoltatorii Mission Center"
-
-#: data/io.missioncenter.MissionCenter.metainfo.xml.in:17
 msgid "Monitor system resource usage"
 msgstr "Monitorizarea utilizării resurselor de sistem"
 
-#: data/io.missioncenter.MissionCenter.metainfo.xml.in:19
 msgid ""
 "Monitor your CPU, Memory, Disk, Network and GPU usage, accompanied by a per "
 "app and process breakdown of these statistics"
@@ -54,15 +41,12 @@ msgstr ""
 "procesorului grafic, împreună cu o defalcare a acestor statistici pe "
 "aplicații și procese"
 
-#: data/io.missioncenter.MissionCenter.metainfo.xml.in:20
 msgid "Features:"
 msgstr "Caracteristici:"
 
-#: data/io.missioncenter.MissionCenter.metainfo.xml.in:22
 msgid "Monitor overall or per-thread CPU usage"
 msgstr "Monitorizează utilizarea procesorului per nucleu sau per ansamblu"
 
-#: data/io.missioncenter.MissionCenter.metainfo.xml.in:23
 msgid ""
 "See system process, thread, and handle count, uptime, clock speed (base and "
 "current), cache sizes"
@@ -71,24 +55,19 @@ msgstr ""
 "resurse, timpul de funcționare, viteza de tact (de bază și actuală), "
 "dimensiunile cache-ului procesorului"
 
-#: data/io.missioncenter.MissionCenter.metainfo.xml.in:24
 msgid "Monitor RAM and Swap usage"
 msgstr "Monitorizează ocuparea memoriei RAM și Swap"
 
-#: data/io.missioncenter.MissionCenter.metainfo.xml.in:25
 msgid "See a breakdown of how the memory is being used by the system"
 msgstr ""
 "Vizualizează o defalcare a modului în care memoria este utilizată de sistem"
 
-#: data/io.missioncenter.MissionCenter.metainfo.xml.in:26
 msgid "Monitor Disk utilization and transfer rates"
 msgstr "Monitorizarea utilizării discului și a ratelor de transfer"
 
-#: data/io.missioncenter.MissionCenter.metainfo.xml.in:27
 msgid "Monitor network utilization and transfer speeds"
 msgstr "Monitorizarea utilizării rețelei și a ratelor de transfer"
 
-#: data/io.missioncenter.MissionCenter.metainfo.xml.in:28
 msgid ""
 "See network interface information such as network card name, connection type "
 "(Wi-Fi or Ethernet), wireless speeds and frequency, hardware address, IP "
@@ -98,7 +77,6 @@ msgstr ""
 "de rețea, tipul conexiunii (Wi-Fi sau Ethernet), vitezele și frecvența "
 "wireless, adresa hardware, adresa IP"
 
-#: data/io.missioncenter.MissionCenter.metainfo.xml.in:31
 msgid ""
 "Monitor overall GPU usage, video encoder and decoder usage, memory usage and "
 "power consumption, powered by the popular NVTOP project"
@@ -107,30 +85,24 @@ msgstr ""
 "video, utilizarea memoriei și consumul de energie, alimentat de popularul "
 "proiect NVTOP"
 
-#: data/io.missioncenter.MissionCenter.metainfo.xml.in:34
 msgid "Monitor system fans"
 msgstr "Monitorizarea ventilatoarelor din sistem"
 
-#: data/io.missioncenter.MissionCenter.metainfo.xml.in:35
 msgid "Monitor battery charge and see detailed battery information"
 msgstr ""
 "Monitorizează nivelul de încărcare al bateriei și vizualizează informații "
 "detaliate despre baterie"
 
-#: data/io.missioncenter.MissionCenter.metainfo.xml.in:36
 msgid "See a breakdown of resource usage by app and process"
 msgstr "Detaliere a utilizării resurselor în funcție de aplicație și proces"
 
-#: data/io.missioncenter.MissionCenter.metainfo.xml.in:37
 msgid "View and control system services using systemd or OpenRC"
 msgstr ""
 "Vizualizează și controlează serviciile de sistem folosind systemd sau OpenRC"
 
-#: data/io.missioncenter.MissionCenter.metainfo.xml.in:38
 msgid "Supports a minified summary view for simple monitoring"
 msgstr "Permite o vizualizare rezumat minimizată pentru monitorizare simplă"
 
-#: data/io.missioncenter.MissionCenter.metainfo.xml.in:39
 msgid ""
 "Use hardware accelerated rendering for all the graphs in an effort to reduce "
 "CPU and overall resource usage"
@@ -138,11 +110,9 @@ msgstr ""
 "Utilizarea randării folosind accelerare hardware pentru toate graficele cu "
 "scopul de a reduce utilizarea procesorului și a resurselor din sistem"
 
-#: data/io.missioncenter.MissionCenter.metainfo.xml.in:43
 msgid "Limitations (there is ongoing work to overcome all of these):"
 msgstr "Limitări (se lucrează la depășirea tuturor acestora):"
 
-#: data/io.missioncenter.MissionCenter.metainfo.xml.in:45
 msgid ""
 "Per-process network monitoring requires manual setup, see the project wiki "
 "for more information"
@@ -150,61 +120,50 @@ msgstr ""
 "Monitorizarea rețelei per proces necesită o configurare manuală; consultați "
 "wiki-ul proiectului pentru mai multe informații"
 
-#: data/io.missioncenter.MissionCenter.metainfo.xml.in:46
 msgid "Intel GPU monitoring is only supported for Broadwell and later GPUs"
 msgstr ""
 "Monitorizarea procesoarelor grafice Intel este acceptată doar începând cu "
 "generația Broadwell"
 
-#: data/io.missioncenter.MissionCenter.metainfo.xml.in:48
 msgid "Comments, suggestions, bug reports and contributions welcome"
 msgstr ""
 "Comentariile, sugestiile, rapoartele de erori și contribuțiile sunt "
 "binevenite"
 
-#: data/io.missioncenter.MissionCenter.metainfo.xml.in:69
 msgid "Per-thread CPU utilization and detailed processor information"
 msgstr ""
 "Utilizarea procesorului per fir de execuție și informații detaliate despre "
 "procesor"
 
-#: data/io.missioncenter.MissionCenter.metainfo.xml.in:73
 msgid "RAM and swap usage, memory composition and memory module details"
 msgstr ""
 "Utilizarea memoriei RAM și swap, compoziția memoriei și detalii despre "
 "modulele de memorie"
 
-#: data/io.missioncenter.MissionCenter.metainfo.xml.in:77
 msgid "Activity, transfer rates and capacity for each storage device"
 msgstr ""
 "Activitatea, ratele de transfer și capacitatea fiecărui dispozitiv de stocare"
 
-#: data/io.missioncenter.MissionCenter.metainfo.xml.in:82
 msgid "Ethernet throughput, with adapter, hardware address and IP details"
 msgstr ""
 "Debitul Ethernet, cu detalii despre adaptor, adresa hardware și adresa IP"
 
-#: data/io.missioncenter.MissionCenter.metainfo.xml.in:86
 msgid "Wi-Fi throughput, with signal strength, frequency and IP details"
 msgstr "Debitul Wi-Fi, cu puterea semnalului, frecvența și detalii IP"
 
-#: data/io.missioncenter.MissionCenter.metainfo.xml.in:90
 msgid ""
 "GPU utilization, video encoding and decoding, memory usage and power draw"
 msgstr ""
 "Utilizarea procesorului grafic, codarea și decodarea video, utilizarea "
 "memoriei și puterea consumată"
 
-#: data/io.missioncenter.MissionCenter.metainfo.xml.in:94
 msgid "Fan speed and temperature history for every fan in the system"
 msgstr "Istoricul vitezei și temperaturii pentru fiecare ventilator din sistem"
 
-#: data/io.missioncenter.MissionCenter.metainfo.xml.in:98
 msgid "Resource usage broken down by running apps and processes"
 msgstr ""
 "Utilizarea resurselor, defalcată pe aplicațiile și procesele în execuție"
 
-#: data/io.missioncenter.MissionCenter.metainfo.xml.in:103
 msgid ""
 "System services tab, showing the list of running services and associated "
 "actions"
@@ -212,33 +171,26 @@ msgstr ""
 "Fila de servicii de sistem, cu lista serviciilor în execuție și acțiunile "
 "asociate"
 
-#: data/io.missioncenter.MissionCenter.metainfo.xml.in:108
 msgid "The CPU page using the dark color scheme"
 msgstr "Pagina procesorului cu schema de culori întunecată"
 
-#: data/io.missioncenter.MissionCenter.metainfo.xml.in:113
 msgid "The disk page using the dark color scheme"
 msgstr "Pagina discului cu schema de culori întunecată"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:46
 msgid "Which page is shown on application startup"
 msgstr "Care pagină este afișată la pornirea aplicației"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:51
 msgid "Interface Style"
 msgstr "Stilul interfeței grafice"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:52
 msgid "If light or dark interface style should be used"
 msgstr ""
 "Dacă se vrea a se folosi varianta întunecată sau luminoasă a interfeței "
 "grafice"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:58
 msgid "DEPRECATED! NO LONGER IN USE!"
 msgstr "NU MAI ESTE UTILIZAT!"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:64
 msgid ""
 "How fast should the data be refreshed and the UI updated (in increments of "
 "50ms)"
@@ -246,79 +198,64 @@ msgstr ""
 "Cât de repede ar trebui să fie reîmprospătate datele și interfața grafică "
 "actualizată (incrementări a câte 50ms)"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:70
 msgid "How many points should be displayed on each chart?"
 msgstr "Câte puncte să fie afișate pe fiecare grafic?"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:75
 msgid "Whether or not to use bits or bytes (default) for memory"
 msgstr "A se folosi biți sau octeți (implicit) pentru valorile memoriei"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:80
 msgid "Whether or not to use base-10 or base-2 (default) for memory"
 msgstr "A se folosi baza 10 sau baza 2 (implicit) pentru valorile memoriei"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:85
 msgid "Whether or not to use bits or bytes (default) for drive speed + size"
 msgstr ""
 "A se folosi biți sau octeți (implicit) pentru viteza și mărimea discurilor"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:90
 msgid ""
 "Whether or not to use base-10 or base-2 (default) for drive speed + size"
 msgstr ""
 "A se folosi baza 10 sau baza 2 (implicit) pentru viteza și mărimea discurilor"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:95
 msgid "Whether or not to use bits (default) or Bytes for network speed"
 msgstr ""
 "A se folosi biți (implicit) sau octeți pentru viteza de transfer prin rețea"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:100
 msgid "Whether or not to use base-10 (default) or base-2 for network speed"
 msgstr ""
 "A se folosi baza 10 (implicit) sau baza 2 pentru viteza de transfer prin "
 "rețea"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:105
 msgid ""
 "Whether to set graph max to interface max (false) or the max observed (true)"
 msgstr ""
 "A se seta maximul graficului la maximul interfeței de rețea (fals) sau la "
 "maximul observat (adevărat)"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:110
 #: resources/ui/preferences/apps_services_page.blp:36
 msgid "Parent and child process stats are shown individually or merged upwards"
 msgstr ""
 "Statisticile proceselor sunt afișate individual sau fiecare părinte include "
 "valorile copiilor săi"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:115
 msgid "Column sorting is persisted across app restarts"
 msgstr "Sortarea coloanelor este reținută pentru rulările următoare"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:120
 msgid "Column order is persisted across app restarts"
 msgstr "Ordinea coloanelor este reținută pentru rulările următoare"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:125
 msgid ""
 "Show CPU usage for Apps and Processes scaled to the number of available cores"
 msgstr ""
 "A se afișa utilizarea procesorului pentru aplicații și procese scalat la "
 "numărul de nuclee"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:130
 msgid "Show a separator between each column in the Apps view"
 msgstr ""
 "A se afișa separatoare între coloanele din lista de aplicații și procese"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:135
 msgid "Gray out values that equal zero in the Apps view"
 msgstr "Estompează valorile egale cu zero în lista de aplicații"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:140
 msgid ""
 "Show apps, processes and services as a tree, nesting child processes under "
 "their parents"
@@ -326,147 +263,112 @@ msgstr ""
 "Afișează aplicațiile, procesele și serviciile sub formă de arbore, cu "
 "procesele copil sub părinții lor"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:145
 msgid "The column name by which the Apps page view is sorted"
 msgstr "Numele coloanei după care sunt sortate aplicațiile și procesele"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:150
 msgid "The sorting direction of the Apps page view"
 msgstr "Direcția de sortare a aplicațiilor și a proceselor"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:155
 msgid "The order of columns in the Apps page view"
 msgstr "Ordinea coloanelor din pagina de aplicații"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:160
 msgid "The column name by which the Services page view is sorted"
 msgstr "Numele coloanei după care sunt sortate serviciile"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:165
 msgid "The sorting direction of the Services page view"
 msgstr "Direcția de sortare a serviciilor"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:170
 msgid "The order of columns in the Services page view"
 msgstr "Ordinea coloanelor din pagina de servicii"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:176
 msgid "Which graph is shown on the CPU performance page"
 msgstr "Care grafic este afișat pe pagina de performanță a procesorului"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:182
 msgid "Which graph is shown on the bottom graph of the CPU performance page"
 msgstr ""
 "Care grafic este afișat în partea de jos a paginii de performanță a "
 "procesorului"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:187
 msgid "Show kernel times in the CPU graphs"
 msgstr ""
 "Afișează timpii petrecuți în nucleul sistemului de operare pe graficele "
 "procesorului"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:192
 msgid "Which page is shown on application startup, in the performance tab"
 msgstr ""
 "Care pagină este afișată la pornirea aplicației, în fila de performanță"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:198
 msgid "Should performance graphs be smooth or jagged"
 msgstr "Să fie curbate sau zimțate graficele de performanță"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:203
 msgid "Should graphs be animated"
 msgstr "Să fie graficele animate"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:208
 msgid "Show CPU information by default"
 msgstr "Afișează informațiile despre procesor în mod implicit"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:213
 msgid "Show memory information by default"
 msgstr "Afișează informațiile despre memorie în mod implicit"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:218
 #: resources/ui/preferences/performance_page.blp:70
 msgid "Show disk information by default"
 msgstr "Afișează informațiile despre unitățile de stocare în mod implicit"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:223
 #: resources/ui/preferences/performance_page.blp:75
 msgid "Show network information by default"
 msgstr "Afișează informațiile despre interfețele de rețea în mod implicit"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:228
 msgid "Show wired network devices by default"
 msgstr "Afișează dispozitivele de rețea prin cablu în mod implicit"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:233
 msgid "Show wireless network devices by default"
 msgstr "Afișează dispozitivele de rețea fără fir în mod implicit"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:238
 msgid "Show VPN network devices by default"
 msgstr "Afișează dispozitivele de rețea VPN în mod implicit"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:243
 msgid "Show virtual network devices (Docker, Multipass, Bridge) by default"
 msgstr ""
 "Afișează dispozitivele de rețea virtuale (Docker, Multipass, Bridge) în mod "
 "implicit"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:248
 msgid "Show other network devices (Bluetooth, InfiniBand, WWAN) by default"
 msgstr ""
 "Afișează alte dispozitive de rețea (Bluetooth, InfiniBand, WWAN) în mod "
 "implicit"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:253
 #: resources/ui/preferences/performance_page.blp:103
 msgid "Show GPU information by default"
 msgstr "Afișează informațiile despre procesoare grafice în mod implicit"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:258
-#: data/io.missioncenter.MissionCenter.gschema.xml:263
 #: resources/ui/preferences/performance_page.blp:108
 msgid "Show fan information by default"
 msgstr "Afișează informațiile despre ventilatoare în mod implicit"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:268
 msgid "Show the mem composition widget"
 msgstr "Afișează graficul de compoziție a memoriei"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:273
 msgid "Show the swap graph"
 msgstr "Afișează graficul pentru memoria swap"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:279
 msgid "Middle Graph's Content and visibility"
 msgstr "Conținutul și vizibilitatea graficului din mijloc"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:285
 msgid "Bottom Graph's Content and visibility"
 msgstr "Conținutul și vizibilitatea graficului de jos"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:291
 msgid "The ordering of entries in the application sidebar"
 msgstr "Ordinea elementelor în bara laterală principală"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:297
 msgid "Graphs that should be hidden in the application sidebar"
 msgstr "Graficele ascunse din bara laterală principală"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:302
 msgid ""
 "Per-device visibility overrides (semicolon-separated name:show or name:hide "
 "entries)"
 msgstr ""
 "Vizibilitatea individuală a dispozitivelor (intrări nume:show sau nume:hide "
 "separate prin punct și virgulă)"
-
-#: data/io.missioncenter.MissionCenter.gschema.xml:307
-msgid "If it's your first time running Mission Center"
-msgstr "Dacă Mission Center rulează pentru prima dată"
 
 #: resources/ui/apps_page/page.blp:87
 msgid "Collapse all apps and processes"
@@ -2078,10 +1980,6 @@ msgstr "Deschide _wiki-ul"
 msgid "Show _First Run Dialog"
 msgstr "Afișează dialogul primei _rulări"
 
-#: resources/ui/window.blp:262
-msgid "_About Mission Center"
-msgstr "_Despre Mission Center"
-
 #: src/apps_page/mod.rs:294
 #, rust-format
 msgid "{} Running App"
@@ -2709,19 +2607,6 @@ msgstr "Aplicație"
 msgid "Copy logs to clipboard"
 msgstr "Copiază jurnalul în clipboard"
 
-#: src/first_run_dialog.rs:139
-msgid ""
-"Mission Center is installed as a Snap package, which runs in a sandbox that "
-"can't change system settings. Per-process network usage is unavailable in "
-"the Snap package. The wiki describes how to enable CPU power draw and fan "
-"readings on the host."
-msgstr ""
-"Mission Center este instalat ca pachet Snap, care rulează într-un mediu "
-"izolat ce nu poate modifica setările sistemului. Utilizarea rețelei per "
-"proces nu este disponibilă în pachetul Snap. Wiki-ul descrie cum se "
-"activează citirea puterii consumate de procesor și a ventilatoarelor pe "
-"sistemul gazdă."
-
 #: src/first_run_dialog.rs:157
 #, rust-format
 msgid "The additional setup is unavailable: {}"
@@ -2746,10 +2631,6 @@ msgid ""
 msgstr ""
 "Reporniți calculatorul cât mai curând posibil pentru a anula complet "
 "modificările."
-
-#: src/first_run_dialog.rs:323
-msgid "Restart Mission Center to apply changes?"
-msgstr "Reporniți Mission Center pentru a aplica modificările?"
 
 #: src/first_run_dialog.rs:325
 msgid "Success!"

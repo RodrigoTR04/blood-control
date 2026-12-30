@@ -485,12 +485,12 @@ priv fn assignApps(apps:Vec<RunningApp>,mut rows:Vec<Row>) {
     for r in mut rows { r.app = own.lookup(r.pid) ?? "" }
 }
 
-// Upstream reads corrected fan attributes from this directory.
+// Corrected fan attributes are read from this directory.
 priv fn overrides() -> str needs { std.sys.Env } {
-    let explicit = std.sys.Env.var("MC_MAGPIE_CONFIG_DIR") ?? ""
+    let explicit = std.sys.Env.var("BLOOD_CONTROL_FAN_CONFIG_DIR") ?? ""
     if explicit != "" { return explicit }
     let config = std.sys.Env.var("XDG_CONFIG_HOME") ?? ""
-    if config != "" { "$config/missioncenter" } else { "${std.sys.Env.var("HOME") ?? ""}/.config/missioncenter" }
+    if config != "" { "$config/blood-control" } else { "${std.sys.Env.var("HOME") ?? ""}/.config/blood-control" }
 }
 
 // Read once on the main thread, the environment is not shared with workers.

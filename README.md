@@ -1,8 +1,8 @@
-# Mission Center in Blood
+# Blood Control
 
 A Linux desktop system monitor written in [Blood](https://github.com/anomalyco/blood). The window is drawn on the graphics card by Blood's own `ui` package, without GTK or another toolkit, and animations follow the refresh rate of the display. Sliding graphs, which are off by default, move 60 times a second. It reads Linux procfs and sysfs directly and uses system tools for additional device information and service management.
 
-This independent port follows [Mission Center at 480f2c0](https://gitlab.com/mission-center-devs/mission-center/-/tree/480f2c0c82439e9d026717f2b0368e492e4e0674). The application code is new. The icons, translations and GPL license text come from Mission Center. Application detection is ported from its app-rummage library, see [the license](vendor/app-rummage/LICENSE). Copyright belongs to the respective contributors. Distributed under GPL-3.0-or-later, see [COPYING](COPYING).
+Blood Control is an independent rewrite of Mission Center, based on its commit 480f2c0. It is not affiliated with or supported by the Mission Center developers, so please report problems [here](https://github.com/RodrigoTR04/blood-control/issues) and not to them. The application code is new. The icons, translations and GPL license text come from Mission Center. Application detection is ported from its app-rummage library, see [the license](vendor/app-rummage/LICENSE). Copyright belongs to the respective contributors. Distributed under GPL-3.0-or-later, see [COPYING](COPYING).
 
 ## Build and run
 
@@ -21,7 +21,7 @@ The snapshot option samples twice and prints a summary, including the running ap
 ## Using the monitor
 
 - **Performance** charts CPU, memory, drives, networks, GPUs, NPUs, fans and batteries. The right panel lists current readings. A solid or dashed marker beside a reading matches its trace. The pencil above the device list reorders and hides devices, also by dragging.
-- **Apps** lists running desktop applications by the same rules as upstream, followed by all processes. An application is a visible desktop entry. It counts as running when its systemd unit has processes, or when a process runs the executable that its entry launches. Its numbers cover the whole process subtree. Hidden entries, such as autostarted helpers, only appear as processes. New and replaced entries are noticed with the next sample, entries edited in place within a few seconds. The process list starts below the first process, so it leaves out the service manager itself and kernel threads. CPU usage counts 100% per fully occupied logical CPU unless scaled to the core count in Preferences.
+- **Apps** lists running desktop applications by the same rules as Mission Center, followed by all processes. An application is a visible desktop entry. It counts as running when its systemd unit has processes, or when a process runs the executable that its entry launches. Its numbers cover the whole process subtree. Hidden entries, such as autostarted helpers, only appear as processes. New and replaced entries are noticed with the next sample, entries edited in place within a few seconds. The process list starts below the first process, so it leaves out the service manager itself and kernel threads. CPU usage counts 100% per fully occupied logical CPU unless scaled to the core count in Preferences.
 - **Services** lists user and system services, sockets and mounts from systemd, or OpenRC services, with their processes nested below. The buttons above the table filter by state.
 - Right-click a graph to change what the CPU, memory and GPU pages plot. Drives with SMART support show their attributes through UDisks. If a drive cannot be ejected, a dialog lists the programs that keep it busy.
 - Click a column title to sort. Right-click it to move or hide the column. **View** switches the tree and picks columns. Columns that do not fit are left out. Right-click a row for every action, double-click it for details.
@@ -38,17 +38,17 @@ The colours follow the desktop's light or dark style unless the main menu says o
 
 Actions that stop, pause or disable something ask for confirmation. Process signals use pidfds and a start-time check, and a group that changed while the prompt was open is left alone. System services go through polkit, which may ask for your password. Eject unmounts a removable drive and powers it off through UDisks.
 
-Drive, network and battery details come from UDisks, NetworkManager and UPower over D-Bus, with sysfs as the fallback. Fan readings can be corrected with files in `~/.config/missioncenter/fans/<chip>/`, as upstream does.
+Drive, network and battery details come from UDisks, NetworkManager and UPower over D-Bus, with sysfs as the fallback. Fan readings can be corrected with files in `~/.config/blood-control/fans/<chip>/`.
 
 For more readings install NetHogs, iproute2, iw, lsblk, smartctl and vendor tools such as nvidia-smi. Without NetHogs, per-process network usage comes from TCP socket counters and misses UDP and short connections. Access restrictions can hide readings, particularly SMART reports and other users' I/O. The application never invokes sudo.
 
-**Additional Setup** in the main menu, which also opens on the first start, shows which readings are available: CPU temperature, CPU power draw, per-process network usage and fans. **Run Additional Setup** enables what is missing. It runs [a script](vendor/magpie/missioncenter-magpie-setup-linux) through polkit's `pkexec`, so the desktop asks for an administrator password, and new readings appear without a restart. The menu beside the button reverts the setup, shows the script, or copies the command for a terminal, which helps on desktops without a polkit agent. When the script is not installed under `/usr` or `/usr/local`, its text is passed to the root shell instead of its path, so no other program can replace it while the prompt is open.
+**Additional Setup** in the main menu, which also opens on the first start, shows which readings are available: CPU temperature, CPU power draw, per-process network usage and fans. **Run Additional Setup** enables what is missing. It runs [a script](vendor/magpie/blood-control-setup) through polkit's `pkexec`, so the desktop asks for an administrator password, and new readings appear without a restart. The menu beside the button reverts the setup, shows the script, or copies the command for a terminal, which helps on desktops without a polkit agent. When the script is not installed under `/usr` or `/usr/local`, its text is passed to the root shell instead of its path, so no other program can replace it while the prompt is open.
 
 Service states refresh every four seconds, because listing units is expensive for systemd itself.
 
 ## Usage log
 
-While Mission Center is open and recording is on, every interval of 10 seconds to 5 minutes adds one entry for the whole system and one for each of the five heaviest users of every resource. Applications count with all the processes they started. Other programs are grouped by name. CPU, drive, network and GPU values are averages over the interval, memory is its highest value. Encrypted, logical and RAID volumes as well as virtual networks are left out of the system totals, because their drives and interfaces already count. A process that belongs to two applications counts in both. Consumers that were never among the heaviest are missing, so totals are a lower bound.
+While Blood Control is open and recording is on, every interval of 10 seconds to 5 minutes adds one entry for the whole system and one for each of the five heaviest users of every resource. Applications count with all the processes they started. Other programs are grouped by name. CPU, drive, network and GPU values are averages over the interval, memory is its highest value. Encrypted, logical and RAID volumes as well as virtual networks are left out of the system totals, because their drives and interfaces already count. A process that belongs to two applications counts in both. Consumers that were never among the heaviest are missing, so totals are a lower bound.
 
 **CSV** and **JSON** in the log write the selected time range to the Downloads folder, with the same fields:
 
@@ -96,6 +96,6 @@ make build
 desktop-file-validate blood-control.desktop
 ```
 
-`make appimage`, `make flatpak` and `make snap` build packages from the working directory for this computer. `packaging/release-appimage.sh` builds an AppImage to publish, see [Releases](#releases). Tested on x86-64 Linux with AMD graphics and systemd, with the interface driven under Xvfb and measured in a virtual KWin session at 240 Hz. NVIDIA, Intel and NPU readings, SATA SMART tables, OpenRC, fan controllers, system service authorization and drive ejection have not been tested on real systems. Interface text missing from the upstream catalogs appears in English.
+`make appimage`, `make flatpak` and `make snap` build packages from the working directory for this computer. `packaging/release-appimage.sh` builds an AppImage to publish, see [Releases](#releases). Tested on x86-64 Linux with AMD graphics and systemd, with the interface driven under Xvfb and measured in a virtual KWin session at 240 Hz. NVIDIA, Intel and NPU readings, SATA SMART tables, OpenRC, fan controllers, system service authorization and drive ejection have not been tested on real systems. Interface text missing from the translation catalogs appears in English.
 
 Blood's `ui` package does not support screen readers or, on Wayland, input methods on Linux yet. Scripts that need them, such as Chinese or Japanese, cannot be typed into the search field there.

@@ -9,5 +9,5 @@ Package {
         Dep { name: "image", source: .Blood }
         Dep { name: "svg", source: .Blood }
     ]
-    ffi: Ffi { symbols: ["calloc", "free", "gpuinfo_*", "init_extract_gpuinfo_*", "pidfd_*", "close"], linux: Link { lib_dirs: ["build/lib"], libs: ["mc-nvtop", "drm", "gbm", "udev", "dl", "m"] } }
+    ffi: Ffi { symbols: ["calloc", "free", "gpuinfo_*", "init_extract_gpuinfo_*", "pidfd_*", "close"], linux: Link { lib_dirs: ["build/lib"], libs: ["bc-nvtop", "drm", "gbm", "udev", "dl", "m"] } }
 }

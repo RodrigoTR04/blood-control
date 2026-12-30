@@ -10,4 +10,4 @@ confinement: classic
 apps:
   blood-control:
     command: usr/bin/blood-control
-    desktop: usr/share/applications/io.missioncenter.blood.desktop
+    desktop: usr/share/applications/io.github.rodrigotr04.bloodcontrol.desktop

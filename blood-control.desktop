@@ -1,9 +1,9 @@
 [Desktop Entry]
 Type=Application
-Name=Mission Center (Blood)
+Name=Blood Control
 Comment=Monitor system resources and manage processes and services
 Exec=blood-control
-Icon=io.missioncenter.Blood
+Icon=io.github.rodrigotr04.bloodcontrol
 Terminal=false
 Categories=System;Monitor;
 Keywords=CPU;Memory;Disk;GPU;Network;Processes;Services;
