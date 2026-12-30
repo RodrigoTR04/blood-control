@@ -4,12 +4,28 @@ priv fn sampleRecord(time:u64,kind:str,name:str,cpu:u64,ram:u64) -> Record {
     Record { time:time,seconds:10,who:Consumer { kind:kind.clone(),id:name.clone(),name:name.clone(),load:Load { cpu:cpu,ram:ram } } }
 }
 
+priv fn summary(records:Vec<Record>,metric:u64,from:u64,until:u64,buckets:u64) -> Report {
+    let d = digest(metric,from,until,buckets)
+    for x in records { digestRecord(mut d,x) }
+    finish(move d)
+}
+
+priv fn stored(dir:str) -> Vec<Record> needs { std.sys.Fs } {
+    let out:Vec<Record> = []
+    for name in usageFiles(dir) {
+        let lines = usageLines(dir,name)
+        while nextLine(mut lines) is .Some(line) { if parseRecord(line) is .Some(x) { out.push(x.clone()) } }
+    }
+    out
+}
+
 test "intervals average rates and keep the highest memory" {
     let t = Tally {}
     let busy:Vec<Consumer> = [Consumer { kind:"app",id:"a",name:"A",pid:7,processes:2,load:Load { cpu:4000,ram:100,io:30 } }]
-    tally(mut t,Load { cpu:5000,ram:900 },busy,100)
-    tally(mut t,Load { cpu:1000,ram:700 },[],110)
-    let rows = settle(t,20)
+    tally(mut t,Load { cpu:5000,ram:900 },busy,100,10000)
+    tally(mut t,Load { cpu:1000,ram:700 },[],110,10000)
+    let rows = settle(t)
+    assert rows[0].seconds == 20
     assert rows.len() == 2
     assert rows[0].who.kind == "system" && rows[0].who.load.cpu == 3000 && rows[0].who.load.ram == 900
     assert rows[1].who.load.cpu == 2000 && rows[1].who.cpuPeak == 4000
@@ -21,8 +37,8 @@ test "only the heaviest users of each resource are kept, once" {
     let t = Tally {}
     let many:Vec<Consumer> = []
     for i in 0..20u64 { many.push(Consumer { kind:"process",id:"p${two(i)}",name:"p",load:Load { cpu:i*100,ram:(20-i)*1000 } }) }
-    tally(mut t,Load {},many,1)
-    let rows = settle(t,1)
+    tally(mut t,Load {},many,1,1000)
+    let rows = settle(t)
     assert rows.len() == 11
     assert rows[1].who.id == "p19"
 }
@@ -64,7 +80,7 @@ test "reports rank consumers and name the culprit of each spike" {
         sampleRecord(1510,"system","system",8900,10),sampleRecord(1510,"process","encoder",8000,1)
         sampleRecord(9999,"system","system",9999,10)
     ]
-    let r = report(records,0,1000,2000,10)
+    let r = summary(records,0,1000,2000,10)
     assert r.seconds == 30
     assert r.average == 6300 && r.peak == 9000
     assert r.heavy[0].who.name == "encoder" && r.heavy[0].peakTime == 1500 && r.heavy[0].average == 5500
@@ -83,12 +99,13 @@ test "the log round-trips through files and exports, and old days are dropped" {
         assert appendRecords(dir,[sampleRecord(now-10,"system","system",5000,1),sampleRecord(now-10,"app","a, b",4000,2)])
         assert appendRecords(dir,[sampleRecord(now,"system","system",6000,1)])
         assert usageFiles(dir).len() == 2
-        assert loadUsage(dir,now-100).len() == 3
+        assert stored(dir).len() == 4
+        assert newestEntry(dir) == now
         std.sys.write_text("$dir/notes.txt","keep")?
         pruneUsage(dir,now,7)
         assert usageFiles(dir).len() == 1
-        assert exportUsage(dir,0,"$root/out.csv",false) == .Some(3)
-        assert exportUsage(dir,0,"$root/out.json",true) == .Some(3)
+        assert exportUsage(dir,0,now,"$root/out.csv",false) == .Some(3)
+        assert exportUsage(dir,0,now,"$root/out.json",true) == .Some(3)
         let csv = std.sys.Fs.read_text("$root/out.csv")?
         assert csv.lines().len() == 4 && csv.contains("\"a, b\"") && csv.contains("T")
         let json = std.sys.Fs.read_text("$root/out.json")?
@@ -96,7 +113,7 @@ test "the log round-trips through files and exports, and old days are dropped" {
         let entry = std.json.Cursor.new(bytes.view_of()).index(1)?
         assert entry.field("name")?.as_str()? == "a, b"
         assert entry.field("cpu_percent")?.as_f64()? == 40.0
-        assert exportUsage(dir,0,"$root/missing/out.csv",false) is .None
+        assert exportUsage(dir,0,now,"$root/missing/out.csv",false) is .None
         deleteUsage(dir)
         assert usageFiles(dir).len() == 0
         assert std.sys.Fs.exists("$dir/notes.txt")?
@@ -107,7 +124,7 @@ test "the log round-trips through files and exports, and old days are dropped" {
 test "long intervals fill the chart instead of leaving gaps" {
     let r = sampleRecord(1300,"system","system",4000,10)
     r.seconds = 250
-    let out = report([r],0,1000,2000,20)
+    let out = summary([r],0,1000,2000,20)
     assert out.trace[0] == 0
     for i in 1..6 { assert out.trace[i] == 4000 }
     assert out.trace[6] == 0
@@ -117,4 +134,94 @@ test "dates carry their offset" {
     let m = Moment { year:2026,month:3,day:4,hour:5,minute:6,second:7,offset:-210 }
     assert isoName(m) == "2026-03-04T05:06:07-03:30"
     assert isUsageFile("usage-2026-03-04.csv") && !isUsageFile("usage-notes-x-04.csv") && !isUsageFile("other.csv")
+}
+
+test "a refresh after a pause counts for the time it covers" {
+    let t = Tally {}
+    tally(mut t,Load { cpu:1000 },[],100,1000)
+    tally(mut t,Load { cpu:4000 },[],109,9000)
+    let rows = settle(t)
+    assert rows[0].seconds == 10 && rows[0].who.load.cpu == 3700
+}
+
+test "a month of large memory use fits the sums" {
+    let r = sampleRecord(2592000,"app","browser",0,64*1073741824)
+    r.seconds = 86400
+    let system = r.clone()
+    system.who.kind = "system"
+    let records:Vec<Record> = []
+    for day in 1..31u64 {
+        for x in [system.clone(),r.clone()] {
+            let copy = x.clone()
+            copy.time = day*86400
+            records.push(move copy)
+        }
+    }
+    let out = summary(records,1,0,2592000,120)
+    assert out.heavy[0].share == 1000
+    assert out.heavy[0].average == 64*1073741824
+    assert out.average == 64*1073741824
+}
+
+test "damaged lines are skipped without losing the rest" {
+    let good = recordLine(sampleRecord(100,"system","system",100,1),"100").replace("\n","")
+    for line in ["1,2","","\"a\"€,b","1,1,app,n,i,0,0,1.€0,0,0,0,0,0,0,0,0",good.replace("100,10,","100,0,")] { assert parseRecord(line) is .None }
+    assert parsePercent("1.€0") == 100
+    assert parseRecord("100,10,app,n,i,0,0,1.€,0,99999999999999999999999,0,0,0,0,0") is .Some(x) && x.who.load.ram == 0
+    let bytes:Vec<u8> = []
+    for i in 0..good.len() { bytes.push(good.byte(i)) }
+    bytes.push(10)
+    for b in [255u8,44,10] { bytes.push(b) }
+    for i in 0..good.len() { bytes.push(good.byte(i)) }
+    let lines = Lines { bytes:move bytes }
+    let count:u64 = 0
+    while nextLine(mut lines) is .Some(line) { if parseRecord(line) is .Some(_) { count += 1 } }
+    assert count == 2
+}
+
+test "foreign files in the folder are never taken for the log" {
+    for name in ["usage-11€€11.csv","usage-2026notesX.csv","usage-2026-0a-01.csv","usage-2026-01-01.txt","lock"] { assert !isUsageFile(name) }
+}
+
+test "exports defuse formulas and leave other names alone" {
+    let r = sampleRecord(100,"process","=1+1",1,1)
+    assert exportLine(r,"t").contains(",'=1+1,")
+    assert recordLine(r,"t").contains(",=1+1,")
+    assert cell("-bash") == "'-bash" && cell("bash") == "bash" && cell("") == ""
+}
+
+test "virtual volumes and networks are not counted twice" {
+    let disk = Meter { key:"disk-sda",title:"",model:"",color:"",label:"",subtitle:"",stats:"" }
+    disk.channels.insert("Read",[5])
+    let volume = disk.clone()
+    volume.key = "disk-dm-0"
+    let raid = disk.clone()
+    raid.key = "disk-md127"
+    let wire = Meter { key:"net-eth0",category:"Wired",physical:true,graph:[7],second:[1],title:"",model:"",color:"",label:"",subtitle:"",stats:"" }
+    let vlan = wire.clone()
+    vlan.physical = false
+    let load = systemLoad(Sample { meters:[disk,volume,raid,wire,vlan] })
+    assert load.io == 5 && load.net == 8
+}
+
+test "failed exports keep the existing file, and one window holds the lock" {
+    provide { std.sys.Host,std.os.Libc,Journal } {
+        let root = "/tmp/blood-control-test-${std.sys.Clock.wall().ns}-lock"
+        let dir = "$root/usage"
+        let first = lockUsage(dir)
+        assert first != 0 && lockUsage(dir) == 0
+        assert Journal.close(first) == 0
+        let second = lockUsage(dir)
+        assert second != 0 && Journal.close(second) == 0
+        assert appendRecords(dir,[sampleRecord(1000000000,"system","system",1,1)])
+        std.sys.write_text("$root/out.csv","precious")?
+        std.sys.Fs.make_dir_all("$root/out.csv.part")?
+        assert exportUsage(dir,0,2000000000,"$root/out.csv",false) is .None
+        assert std.sys.Fs.read_text("$root/out.csv")? == "precious"
+        assert exportUsage(dir,0,2000000000,"$root/new.csv",false) == .Some(1)
+        assert !(std.sys.Fs.exists("$root/new.csv.part")?)
+        assert exportUsage(dir,1500000000,2000000000,"$root/none.json",true) == .Some(0)
+        assert std.sys.Fs.read_text("$root/none.json")? == "[\n]\n"
+        std.os.remove_all(root)?
+    }
 }

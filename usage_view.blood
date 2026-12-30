@@ -25,7 +25,13 @@ priv struct UsageView {
     key:str = ""
     chosen:str = ""
     painted:str = ""
+    units:str = ""
     report:Report = Report {}
+    // The key of the job in flight, and exports waiting for their turn.
+    busy:str = ""
+    exporting:Vec<UsageJob> = []
+    // The export whose file is being chosen.
+    choosing:Option<UsageJob> = .None
 }
 
 priv fn usageBuckets() -> u64 { 120 }
@@ -160,12 +166,12 @@ priv fn usageRow(title:str,text:str,share:u64) -> u64 needs { Gtk,std.mem.Arena 
 }
 
 priv fn paintUsage(mut v:UsageView,opt:Options,memory:u64) needs { Gtk,Journal,std.mem.Arena } {
-    let metric = choice(v.metrics)
-    let span = usageSpans()[choice(v.ranges)]
     let r = v.report.clone()
+    let metric = r.metric
+    let span = diff(r.until,r.from)
     let limit = usageLimit(r,metric,memory)
     let summary = "*Average\t${usageValue(r.average,metric,opt)}\n*Highest\t${usageValue(r.peak,metric,opt)}\n*Recorded\t${if r.seconds < 60 { "${r.seconds} s" } else { duration(r.seconds) }}"
-    let amount = usageAmount(r.average*r.seconds,metric,opt)
+    let amount = usageAmount(r.total,metric,opt)
     if amount != "" { summary.push("\n*Total\t$amount") }
     showFacts(mut v.summary,summary)
     Gtk.text(v.scale,cstr(usageValue(limit,metric,opt)))
@@ -175,26 +181,24 @@ priv fn paintUsage(mut v:UsageView,opt:Options,memory:u64) needs { Gtk,Journal,s
     clearList(v.list)
     clearList(v.spikes)
     v.shown.clear()
-    let most:u64 = 1
-    for h in r.heavy { most = std.num.max(most,h.total) }
-    for i in 0..std.num.min(r.heavy.len(),10) {
+    for i in 0..r.heavy.len() {
         let h = r.heavy[i]
         let text = "Average ${usageValue(h.average,metric,opt)}  ·  Highest ${usageValue(h.peak,metric,opt)} at ${whenName(h.peakTime,span)}"
         let sum = usageAmount(h.total,metric,opt)
         if sum != "" { text.push("  ·  $sum in total") }
-        Gtk.append(v.list,usageRow(h.who.name,text,h.total*1000/most))
+        Gtk.append(v.list,usageRow(h.who.name,text,h.share))
         v.shown.push("${h.who.kind}:${h.who.id}")
     }
     for i in 0..v.shown.len() { if v.shown[i] == v.chosen { Gtk.select(v.list,Gtk.row(v.list,i.to_i32())) } }
     for s in r.spikes {
         let who = if s.culprit == "" { "" } else { "${s.culprit}  ·  ${usageValue(s.share,metric,opt)}" }
-        Gtk.append(v.spikes,usageRow("${whenName(s.time,span)}   ${usageValue(s.value,metric,opt)}",who,s.value*1000/std.num.max(limit,1)))
+        Gtk.append(v.spikes,usageRow("${whenName(s.time,span)}   ${usageValue(s.value,metric,opt)}",who,(s.value.to_f64()*1000.0/std.num.max(limit,1).to_f64()).to_u64()))
     }
     v.painted = ""
 }
 
 priv fn paintUsageChart(mut v:UsageView,memory:u64) needs { Gtk,std.mem.Arena } {
-    let metric = choice(v.metrics)
+    let metric = v.report.metric
     let picked = selected(v.list)
     v.chosen = if picked < v.shown.len() { v.shown[picked].clone() } else { "" }
     let state = "${v.key} ${v.chosen} ${Gtk.width(v.plot)} ${v.report.until}"
@@ -217,9 +221,11 @@ priv fn paintUsageChart(mut v:UsageView,memory:u64) needs { Gtk,std.mem.Arena } 
 priv struct UsageLog {
     dir:str = ""
     tally:Tally = Tally {}
+    // Counts written intervals and deletions, so the view knows when to reload.
     revision:u64 = 0
     pruned:u64 = 0
-    failed:bool = false
+    lock:u64 = 0
+    warned:str = ""
 }
 
 priv fn wallSeconds() -> u64 needs { std.sys.Clock } { (std.sys.Clock.wall().ns/1000000000).to_u64() }
@@ -234,103 +240,133 @@ priv fn usageKeep(panel:Panel) -> u64 needs { Gtk } {
     days.get_cloned(preference(panel,"logKeep")) ?? 7
 }
 
+// Says something once, until recording works again.
+priv fn usageWarning(mut log:UsageLog,toasts:u64,text:str) needs { Gtk,std.mem.Arena } {
+    if log.warned == text { return }
+    log.warned = text.clone()
+    toast(toasts,text)
+}
+
 // Adds a sample and writes the interval once it is complete.
 priv fn recordUsage(mut log:UsageLog,s:Sample,panel:Panel,toasts:u64) needs { Gtk,Journal,std.sys.Clock,std.sys.Fs,std.mem.Arena } {
     if preference(panel,"log") == 0 {
-        flushUsage(mut log)
-        log.failed = false
+        stopUsage(mut log)
+        log.warned = ""
+        return
+    }
+    if log.lock == 0 { log.lock = lockUsage(log.dir) }
+    if log.lock == 0 {
+        usageWarning(mut log,toasts,"Usage is not recorded here. Another window may already be recording.")
         return
     }
     let now = wallSeconds()
-    let every = usageInterval(panel)
-    // After suspend or a pause the samples no longer describe one interval.
-    if log.tally.samples > 0 && (now < log.tally.last || now-log.tally.last > every+15) { flushUsage(mut log) }
+    // After suspend or a clock change the samples no longer form one interval.
+    if log.tally.millis > 0 && (now < log.tally.last || now-log.tally.last > s.elapsed/1000+15) { let _ = flushUsage(mut log) }
     let cores = if s.meters.len() > 0 { s.meters[0].cores.len() } else { 1 }
-    tally(mut log.tally,systemLoad(s),consumers(s,cores),now)
-    if now-log.tally.since < every { return }
-    let ok = flushUsage(mut log)
-    if !ok && !log.failed { toast(toasts,"The usage log could not be written.") }
-    log.failed = !ok
+    tally(mut log.tally,systemLoad(s),consumers(s,cores),now,s.elapsed)
+    if log.tally.millis < usageInterval(panel)*1000 { return }
+    if flushUsage(mut log) { log.warned = "" } else { usageWarning(mut log,toasts,"The usage log could not be written.") }
     if diff(now,log.pruned) > 3600 {
         log.pruned = now
         pruneUsage(log.dir,now,usageKeep(panel))
     }
 }
 
-priv fn flushUsage(mut log:UsageLog) -> bool needs { Journal,std.sys.Fs } {
-    if log.tally.samples == 0 { return true }
+priv fn flushUsage(mut log:UsageLog) -> bool needs { Journal } {
+    if log.tally.millis == 0 { return true }
     let done = std.mem.replace(mut log.tally,Tally {})
-    // The first sample covers the refresh before it.
-    let seconds = std.num.max(done.last-done.since,1)
+    if !appendRecords(log.dir,settle(done)) { return false }
     log.revision += 1
-    appendRecords(log.dir,settle(done,seconds))
+    true
 }
 
-priv fn usageActions(mut v:UsageView,mut log:UsageLog,s:Sample,panel:Panel,win:u64) needs { Gtk,Journal,std.tasks.Tasks,std.sys.Clock,std.sys.Fs,std.mem.Arena } {
-    if pop(v.start) { if panel.inputs.lookup("log") is .Some(input) { Gtk.setSwitch(input.w,1) } }
-    let on = preference(panel,"log") == 1
-    let span = usageSpans()[choice(v.ranges)]
-    let metric = choice(v.metrics)
-    let memory:u64 = 1
-    for m in s.meters { if m.key == "ram" { for part in m.composition { memory += part } } }
-    let key = "$metric $span ${log.revision} $on ${s.options.mem} ${s.options.disk} ${s.options.network}"
-    if key != v.key {
-        v.key = key.clone()
-        let dir = log.dir.clone()
-        let until = wallSeconds()
-        scope {
-            let worker = fork {
-                let records = loadUsage(dir,diff(until,span))
-                // The interval in progress is not on file yet. End the chart
-                // at the newest entry rather than with an empty stretch.
-                let newest = if records.len() > 0 { records[records.len()-1].time } else { 0 }
-                let end = if newest < until && until-newest < 660 { newest } else { until }
-                report(records,metric,diff(end,span),end,usageBuckets())
+priv fn stopUsage(mut log:UsageLog) needs { Journal } {
+    if log.lock == 0 { return }
+    let _ = flushUsage(mut log)
+    let _ = Journal.close(log.lock)
+    log.lock = 0
+}
+
+priv fn usageKey(v:UsageView,log:UsageLog,on:bool,now:u64) -> str needs { Gtk } {
+    let range = choice(v.ranges)
+    // Short ranges follow every entry. Reading weeks again and again would
+    // cost more than the few new entries are worth.
+    let fresh = if range < 2 { "${log.revision}" } else if range == 2 { "m${now/60}" } else { "f${now/300}" }
+    "${choice(v.metrics)} $range $fresh $on"
+}
+
+priv fn usageActions(mut v:UsageView,mut log:UsageLog,s:Sample,panel:Panel,win:u64,toasts:u64,jobs:std.sync.Channel<UsageJob>,done:std.sync.Channel<UsageResult>) needs { Gtk,Journal,std.sys.Clock,std.mem.Arena } {
+    let shown = Gtk.mapped(v.win) != 0
+    let messages = if shown { v.toasts } else { toasts }
+    // Choosing a file can outlast the dialog, so this runs even when hidden.
+    let saved = event(v.win,c"saved")
+    if saved != 0 {
+        if v.choosing is .Some(job) {
+            if saved == 1 {
+                let next = job.clone()
+                next.path = Gtk.words(v.win,c"path").to_str() ?? ""
+                if next.path == "" { dialog(win,"Export Failed","Only folders on this computer can be used.") } else { v.exporting.push(move next) }
             }
-            while !std.tasks.Task.is_finished(worker) {
-                while Gtk.iterate(0,0) != 0 {}
-                Gtk.sleep(5000)
-            }
-            v.report = std.tasks.Task.join_ok(move worker)
         }
-        let any = v.report.seconds > 0
+        v.choosing = .None
+    }
+    let on = preference(panel,"log") == 1
+    let now = wallSeconds()
+    let key = usageKey(v,log,on,now)
+    let memory:u64 = 0
+    for m in s.meters { if m.key == "ram" { for part in m.composition { memory += part } } }
+    memory = std.num.max(memory,1)
+    if v.busy != "" && done.try_recv() is .Ok(result) {
+        v.busy = ""
+        if result.path != "" {
+            if result.exported is .Some(rows) { toast(messages,"Exported $rows entries to ${basename(result.path)}") }
+            else { dialog(win,"Export Failed","The file could not be written. Choose another folder and try again.") }
+        } else if result.key == key {
+            v.key = key.clone()
+            v.report = result.report.clone()
+            v.units = ""
+        }
+    }
+    if v.busy == "" {
+        let job = UsageJob {}
+        if v.exporting.len() > 0 { job = v.exporting.remove(0) ?? UsageJob {} }
+        else if shown && key != v.key { job = UsageJob { key:key.clone(),dir:log.dir.clone(),metric:choice(v.metrics),span:usageSpans()[choice(v.ranges)],until:now } }
+        if job.dir != "" {
+            let name = if job.path == "" { job.key.clone() } else { "export" }
+            if jobs.try_send(move job) is .Ok(_) { v.busy = name.clone() }
+        }
+    }
+    if !shown { return }
+    if pop(v.start) { if panel.inputs.lookup("log") is .Some(input) { Gtk.setSwitch(input.w,1) } }
+    let any = v.report.seconds > 0
+    let units = "${s.options.mem} ${s.options.disk} ${s.options.network} $on ${log.lock != 0} ${usageInterval(panel)} ${v.key == ""}"
+    if units != v.units {
+        v.units = units.clone()
         visible(v.empty,!any)
         visible(v.content,any)
-        visible(v.start,!on)
+        visible(v.start,!on && v.key != "")
         Gtk.sensitive(v.exportMenu,if any { 1 } else { 0 })
-        Gtk.statusTitle(v.empty,translated(if on { "Nothing recorded yet" } else { "Recording is off" }))
-        Gtk.statusText(v.empty,translated(if on { "The first entry appears after one interval." } else { "Record what uses the processor, memory, drives, network and graphics to look into it later. The log stays on this computer." }))
-        Gtk.text(v.recording,cstr(if on { "Recording every ${usageInterval(panel)} seconds while Mission Center is open." } else { "Recording is off. Turn it on in Preferences, Usage Log." }))
+        Gtk.statusTitle(v.empty,translated(if v.key == "" { "Loading" } else if on { "Nothing recorded yet" } else { "Recording is off" }))
+        Gtk.statusText(v.empty,translated(if v.key == "" { "" } else if on { "The first entry appears after one interval." } else { "Record what uses the processor, memory, drives, network and graphics to look into it later. The log stays on this computer." }))
+        Gtk.text(v.recording,cstr(if !on { "Recording is off. Turn it on in Preferences, Usage Log." } else if log.lock == 0 { "Another window may already be recording. This one only shows the log." } else { "Recording every ${usageInterval(panel)} seconds while Mission Center is open." }))
         if any { paintUsage(mut v,s.options,memory) }
     }
-    if v.report.seconds > 0 { paintUsageChart(mut v,memory) }
+    // Results of the previous choice stay readable but step back.
+    let current = v.report.metric == choice(v.metrics) && diff(v.report.until,v.report.from) == usageSpans()[choice(v.ranges)]
+    Gtk.opacity(v.content,if current { 1.0 } else { 0.4 })
+    if any { paintUsageChart(mut v,memory) }
     for i in 0..v.exports.len() {
         if pop(v.exports[i]) {
             Gtk.dismiss(Gtk.fetch(v.exportMenu,c"menu"))
-            Gtk.store(v.win,c"json",i)
+            if v.choosing is .Some(_) { continue }
+            // The range on screen now, whatever is selected once a file is chosen.
+            v.choosing = .Some(UsageJob { dir:log.dir.clone(),span:usageSpans()[choice(v.ranges)],until:now,json:i == 1 })
             let d = Gtk.fileDialog()
             Gtk.fileTitle(d,translated("Export Usage Log"))
-            Gtk.fileName(d,cstr("usage-${dayName(moment(wallSeconds()))}.${if i == 1 { "json" } else { "csv" }}"))
+            Gtk.fileName(d,cstr("usage-${dayName(moment(now))}.${if i == 1 { "json" } else { "csv" }}"))
             Gtk.fileSave(d,win,0,Gtk.onSaved().raw(),v.win)
             Gtk.release(d)
         }
-    }
-    if event(v.win,c"saved") != 0 {
-        let path = Gtk.words(v.win,c"path").to_str() ?? ""
-        let json = Gtk.fetch(v.win,c"json") == 1
-        let dir = log.dir.clone()
-        let from = diff(wallSeconds(),span)
-        let count:Option<u64> = .None
-        scope {
-            let worker = fork { exportUsage(dir,from,path,json) }
-            while !std.tasks.Task.is_finished(worker) {
-                while Gtk.iterate(0,0) != 0 {}
-                Gtk.sleep(5000)
-            }
-            count = std.tasks.Task.join_ok(move worker)
-        }
-        if count is .Some(rows) { toast(v.toasts,"Exported $rows entries to ${basename(path)}") }
-        else { dialog(win,"Export Failed","The file could not be written. Choose another folder and try again.") }
     }
 }
 
@@ -339,7 +375,10 @@ pub fn control_saved(source:u64,result:u64,target:u64) {
     provide { Gtk } {
         // Nothing comes back when the user cancels.
         let file = Gtk.fileFinish(source,result,0)
-        if file == 0 { return }
+        if file == 0 {
+            Gtk.store(target,c"saved",2)
+            return
+        }
         let path = Gtk.filePath(file)
         if path == 0 { path = Gtk.duplicate(c"") }
         Gtk.storeOwned(target,c"path",path,Gtk.onFree().raw())

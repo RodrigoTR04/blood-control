@@ -210,15 +210,18 @@ priv fn desktop(mut s:Sample,proc:u64,nv:u64) needs { Nv,std.Unsafe,std.tasks.Ta
     Gtk.present(win)
     let _ = Gtk.focus(if firstPage == 0 { p.list } else { tabs[choice(tabs)] })
     if panel.saved.len()==0 && dir!="" { Gtk.dialogShow(onboarding.win,win) }
-    // Two workers take samples while the loop below keeps handling input. Each
-    // has at most one job in flight.
+    // Workers take samples and read the usage log while the loop below keeps
+    // handling input. Each has at most one job in flight.
     let sampling = false
     let listing = false
     let samples:std.sync.Channel<Sample> = std.sync.Channel.new(1)
     let sampled:std.sync.Channel<Sample> = std.sync.Channel.new(1)
     let requests:std.sync.Channel<UnitRequest> = std.sync.Channel.new(1)
     let listed:std.sync.Channel<UnitSample> = std.sync.Channel.new(1)
+    let analyses:std.sync.Channel<UsageJob> = std.sync.Channel.new(1)
+    let analysed:std.sync.Channel<UsageResult> = std.sync.Channel.new(1)
     scope {
+        let analysisWorker = fork { analyst(analyses,analysed) }
         let sampleWorker = fork { sampler(samples,sampled,proc) }
         let listWorker = fork { lister(requests,listed,systemd) }
         while Gtk.visible(win) != 0 {
@@ -267,9 +270,14 @@ priv fn desktop(mut s:Sample,proc:u64,nv:u64) needs { Nv,std.Unsafe,std.tasks.Ta
                     deleteUsage(log.dir)
                     log.tally = Tally {}
                     log.revision += 1
-                    toast(toasts,"Usage log deleted")
+                    // Forget what is on screen, whichever range it covers.
+                    logView.key = ""
+                    logView.report = Report {}
+                    logView.units = ""
+                    let note = Gtk.toastNew(translated("Usage log deleted"))
+                    Gtk.prefsToast(panel.win,note)
                 }
-                if Gtk.mapped(logView.win) != 0 { usageActions(mut logView,mut log,s,panel,win) }
+                usageActions(mut logView,mut log,s,panel,win,toasts,analyses,analysed)
                 if Gtk.mapped(onboarding.win) != 0 { setupActions(mut onboarding,win,toasts) }
 
                 // The menu offers preset intervals. Preferences accept any value.
@@ -443,14 +451,18 @@ priv fn desktop(mut s:Sample,proc:u64,nv:u64) needs { Nv,std.Unsafe,std.tasks.Ta
         visible(win,false)
         std.sync.Channel.close(samples)
         std.sync.Channel.close(requests)
+        std.sync.Channel.close(analyses)
         std.tasks.Task.join_ok(move sampleWorker)
         std.tasks.Task.join_ok(move listWorker)
+        std.tasks.Task.join_ok(move analysisWorker)
     }
     std.sync.Channel.release(move samples)
     std.sync.Channel.release(move sampled)
     std.sync.Channel.release(move requests)
     std.sync.Channel.release(move listed)
-    let _ = flushUsage(mut log)
+    std.sync.Channel.release(move analyses)
+    std.sync.Channel.release(move analysed)
+    stopUsage(mut log)
     if dir != "" {
         let defaultW:i32 = 0
         let defaultH:i32 = 0

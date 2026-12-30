@@ -38,7 +38,7 @@ Service states refresh every four seconds, because listing units is expensive fo
 
 ## Usage log
 
-While Mission Center is open and recording is on, every interval of 10 seconds to 5 minutes adds one entry for the whole system and one for each of the five heaviest users of every resource. Applications count with all the processes they started. Other programs are grouped by name. CPU, drive, network and GPU values are averages over the interval, memory is its highest value. Consumers that were never among the heaviest are missing, so totals are a lower bound.
+While Mission Center is open and recording is on, every interval of 10 seconds to 5 minutes adds one entry for the whole system and one for each of the five heaviest users of every resource. Applications count with all the processes they started. Other programs are grouped by name. CPU, drive, network and GPU values are averages over the interval, memory is its highest value. Encrypted, logical and RAID volumes as well as virtual networks are left out of the system totals, because their drives and interfaces already count. A process that belongs to two applications counts in both. Consumers that were never among the heaviest are missing, so totals are a lower bound.
 
 **Export** in the log writes the selected time range as CSV or JSON with the same fields:
 
@@ -49,11 +49,14 @@ While Mission Center is open and recording is on, every interval of 10 seconds t
 | `name`, `id` | Display name, and the desktop ID or program name |
 | `processes`, `pid` | How many processes, and the main or heaviest one |
 | `cpu_percent`, `cpu_peak_percent` | Share of all processors together |
-| `memory_bytes`, `swap_bytes` | Memory divided fairly between processes that share it |
+| `memory_bytes` | For the system what is not available, otherwise with shared files divided between the processes using them |
+| `swap_bytes` | Swapped-out memory |
 | `drive_bytes_per_second`, `network_bytes_per_second` | Reads plus writes, and received plus sent |
 | `gpu_percent`, `gpu_memory_bytes` | Graphics load and memory |
 
-The log is one CSV file per day in `$XDG_STATE_HOME/blood-control/usage` or `~/.local/state/blood-control/usage`, readable only by you and with times in Unix seconds. Days older than the chosen limit are deleted.
+The log is one CSV file per day in `$XDG_STATE_HOME/blood-control/usage` or `~/.local/state/blood-control/usage`, readable only by you and with times in Unix seconds. While recording, files of days beyond the chosen limit are deleted. If two windows are open, only the first one records.
+
+In CSV exports, names that start like a formula begin with an apostrophe, so that spreadsheets treat them as text.
 
 ## Code layout
 

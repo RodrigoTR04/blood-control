@@ -68,6 +68,7 @@ priv struct Meter {
     week:Vec<u64> = []
     options:Options = Options {}
     category:str = ""
+    physical:bool = false
     channels:Map<str,Vec<u64>> = Map.new()
     composition:Vec<u64> = []
     kernel:Vec<Vec<u64>> = []
