@@ -89,51 +89,110 @@ priv fn defaults() -> Map<str,Choice> {
     out
 }
 
+priv fn prefIcons() -> Vec<str> { ["gears","speed","apps","program","chart"] }
+
+// Pages beside their content, or above it on narrow windows.
 priv fn prefsDialog(d:Desk,mut v:ui.View<Msg>,k:Look) needs { Catalog } {
     let pages = prefPages()
-    sheet(mut v,"prefs",translated("Preferences"),720.0,640.0,k,|mut v| {
-        choices(mut v,"pages",[translated(p) for p in pages],d.prefPage,k,|i| Msg.PrefPage(i))
-        let list = prefChoices(d.prefPage)
-        let i:u64 = 0
-        while i < list.len() {
-            let start = i
-            let end = i+1
-            while end < list.len() && list[end].group == "" { end += 1 }
-            if list[start].group != "" { heading(mut v,"h$start",translated(list[start].group),k) }
-            board(mut v,"g$start",k,|mut v| {
-                for n in start..end {
-                    let c = list[n]
-                    let now = pref(d,c.key)
-                    entry(mut v,c.key,n == start,translated(c.title),translated(c.text),k,|mut v| {
-                        if c.names.len() > 0 {
-                            dropButton(mut v,"pick",translated(c.names[now]),"pref ${c.key}",d.menu == "pref ${c.key}",k)
-                        } else if c.step > 0 {
-                            push(mut v,"less","","−",false,.Raised,k,now > c.low,.Set(c.key.clone(),diff(now,c.step)))
-                            v.text_box("n",if c.key == "interval" { decimal(now,1000) } else { "$now" },.Fixed(52.0),.Fixed(20.0),v.style(ui.Style { font:type(13.0,2),color:.Some(k.text),text_align:.Some(.Center) }))
-                            push(mut v,"more","","+",false,.Raised,k,now < c.high,.Set(c.key.clone(),now+c.step))
-                        } else { toggle(mut v,"on",now == 1,k,.Set(c.key.clone(),1-std.num.min(now,1))) }
-                    })
+    let size = v.vp()
+    let width = sheetWidth(size,760.0)
+    let height = std.num.min(560.0,size.h-32.0)
+    let side = width >= 620.0
+    let ground = sheetGround(k)
+    if !side {
+        sheet(mut v,"prefs",translated("Preferences"),760.0,640.0,true,false,k,|mut v| {
+            choices(mut v,"pages",[translated(p) for p in pages],d.prefPage,k,|i| Msg.PrefPage(i))
+            prefsPage(d,mut v,k)
+        },|mut _v| {})
+        return
+    }
+    frame(mut v,"prefs",width,k,|mut v| {
+        v.row("panes",ui.Box { h:.Fixed(height) }) { mut v =>
+            v.col("side",ui.Box { w:.Fixed(204.0),h:.Fill,gap:2.0,pad:ui.Insets.xy(10.0,0.0),style:v.style(ui.Style { bg:.Some(ui.Color.over_srgb(ground,k.text,0.045)) }) }) { mut v =>
+                v.row("head",ui.Box { h:.Fixed(50.0),align:.Center,pad:ui.Insets.xy(10.0,0.0) }) { mut v => say(mut v,"t",translated("Preferences"),15.0,3,k.text) }
+                for i in 0..pages.len() {
+                    let on = i == d.prefPage
+                    v.row_ix(i,ui.Box { h:.Fixed(38.0),align:.Center,gap:11.0,style:v.style(ui.Style { radius:9.0,pad:ui.Insets.xy(11.0,0.0),bg:if on { .Some(ui.Color.over_srgb(ground,k.text,0.15)) } else { .None },hover_bg:.Some(ui.Color.over_srgb(ground,k.text,if on { 0.18 } else { 0.09 })) }) }) { mut v =>
+                        v.on_click(.PrefPage(i))
+                        icon(mut v,"i",prefIcons()[i],16.0,k)
+                        wide(mut v,"t",translated(pages[i]),13.5,if on { 2 } else { 0 },k.text)
+                    }
                 }
-            })
-            i = end
+            }
+            v.rect("line",ui.Box { w:.Fixed(1.0),h:.Fill,style:v.style(ui.Style { bg:.Some(ui.Color.over_srgb(ground,k.text,0.1)) }) })
+            v.col("page",ui.Box { h:.Fill }) { mut v =>
+                sheetTop(mut v,translated(pages[d.prefPage]),k)
+                scrolling(mut v,width-205.0,height-53.0,true,k,|mut v| prefsPage(d,mut v,k))
+            }
         }
-        if d.prefPage == 4 {
-            heading(mut v,"records",translated("Records"),k)
+    })
+}
+
+priv fn prefsPage(d:Desk,mut v:ui.View<Msg>,k:Look) needs { Catalog } {
+    let list = prefChoices(d.prefPage)
+    let i:u64 = 0
+    while i < list.len() {
+        let start = i
+        let end = i+1
+        while end < list.len() && list[end].group == "" { end += 1 }
+        v.col("p${d.prefPage}g$start",ui.Box { gap:8.0 }) { mut v =>
+            if list[start].group != "" { heading(mut v,"h",translated(list[start].group),k) }
+            board(mut v,"g",k,|mut v| {
+                for n in start..end { prefRow(d,mut v,list[n],n == start,k) }
+            })
+        }
+        i = end
+    }
+    if d.prefPage == 0 {
+        v.col("style",ui.Box { gap:8.0 }) { mut v =>
+            heading(mut v,"h",translated("Appearance"),k)
+            board(mut v,"g",k,|mut v| entry(mut v,"theme",true,translated("Style"),"",k,|mut v| choices(mut v,"c",[translated("System"),translated("Light"),translated("Dark")],d.theme,k,|i| Msg.Do("theme $i"))))
+        }
+    }
+    if d.prefPage == 4 {
+        v.col("records",ui.Box { gap:8.0 }) { mut v =>
+            heading(mut v,"h",translated("Records"),k)
             board(mut v,"files",k,|mut v| {
                 entry(mut v,"open",true,translated("Usage Log"),translated("Charts, the heaviest users and export to CSV or JSON"),k,|mut v| push(mut v,"b","",translated("Open"),false,.Raised,k,true,.Do("usage")))
                 entry(mut v,"delete",false,translated("Delete Records"),translated("Removes everything recorded so far"),k,|mut v| push(mut v,"b","",translated("Delete"),false,.Danger,k,true,.Do("ask-delete-log")))
             })
         }
-    },|mut _v| {})
+    }
+}
+
+priv fn prefRow(d:Desk,mut v:ui.View<Msg>,c:Choice,first:bool,k:Look) needs { Catalog } {
+    let now = pref(d,c.key)
+    entry(mut v,c.key,first,translated(c.title),translated(c.text),k,|mut v| {
+        if c.names.len() > 0 { dropButton(mut v,"pick",translated(c.names[now]),"pref ${c.key}",d.menu == "pref ${c.key}",k) }
+        else if c.step > 0 {
+            // The number and its steps are one control.
+            v.row("steps",ui.Box { w:.Hug,h:.Fixed(34.0),align:.Center,style:v.style(ui.Style { radius:9.0,bg:.Some(k.raised),clip_children:true }) }) { mut v =>
+                stepButton(mut v,"less","\u{2212}",now > c.low,k,.Set(c.key.clone(),diff(now,c.step)))
+                v.text_box("n",if c.key == "interval" { decimal(now,1000) } else { "$now" },.Fixed(46.0),.Fixed(20.0),v.style(ui.Style { font:type(13.0,0),color:.Some(k.text),text_align:.Some(.Center) }))
+                stepButton(mut v,"more","+",now < c.high,k,.Set(c.key.clone(),now+c.step))
+            }
+        } else { toggle(mut v,"on",now == 1,k,.Set(c.key.clone(),1-std.num.min(now,1))) }
+    })
+}
+
+priv fn stepButton(mut v:ui.View<Msg>,key:str,sign:str,usable:bool,k:Look,move msg:Msg) {
+    v.row(key,ui.Box { w:.Fixed(34.0),h:.Fixed(34.0),align:.Center,justify:.Center,style:v.style(ui.Style { hover_bg:if usable { .Some(ui.Color.over_srgb(k.raised,k.text,0.12)) } else { .None },opacity:if usable { 1.0 } else { 0.4 } }) }) { mut v =>
+        if usable { v.on_click(move msg) }
+        say(mut v,"t",sign,16.0,0,k.text)
+    }
 }
 
 // ---- smaller dialogs
 
 priv fn factsDialog(mut v:ui.View<Msg>,key:str,title:str,text:str,k:Look) needs { Catalog } {
-    sheet(mut v,key,translated(title),if text.contains("\n|") { 860.0 } else { 640.0 },620.0,k,|mut v| {
-        showFacts(mut v,"facts",text,true,k.accent,k)
-        v.row("bar",ui.Box { gap:8.0 }) { mut v => push(mut v,"copy","copy",translated("Copy All"),false,.Raised,k,true,.Do("copy-facts")) }
-    },|mut _v| {})
+    let w:f32 = if text.contains("\n|") { 860.0 } else { 600.0 }
+    let inner = sheetWidth(v.vp(),w)-40.0
+    // A heading that repeats the title says nothing new.
+    let shown = text.replace("\n#$title\n","\n")
+    sheet(mut v,key,translated(title),w,640.0,false,true,k,|mut v| showFacts(mut v,"facts",shown,true,inner,k.accent,k),|mut v| {
+        v.space()
+        push(mut v,"copy","copy",translated("Copy All"),false,.Raised,k,true,.Do("copy-facts"))
+    })
 }
 
 priv fn keysDialog(mut v:ui.View<Msg>,k:Look) needs { Catalog } {
@@ -142,15 +201,19 @@ priv fn keysDialog(mut v:ui.View<Msg>,k:Look) needs { Catalog } {
         ["Performance","CPU","F1","Memory","F2","Drive","F3","Network","F4","GPU","F5","NPU","F6","Fan","F7","Battery","F8","Toggle Sidebar","F9","Summary","Ctrl+M","Copy","Ctrl+C"],
         ["Apps & Services","Search","Ctrl+F","Details","Ctrl+I","Collapse All","Ctrl+L","Stop","Ctrl+E","Force Stop","Ctrl+X","Start Service","Ctrl+S","Restart Service","Ctrl+R"]
     ]
-    sheet(mut v,"keys",translated("Keyboard Shortcuts"),520.0,620.0,k,|mut v| {
+    sheet(mut v,"keys",translated("Keyboard Shortcuts"),500.0,640.0,false,false,k,|mut v| {
         for part in sections {
             heading(mut v,"h${part[0]}",translated(part[0]),k)
             board(mut v,part[0],k,|mut v| {
-                for i in 0..part.len()/2 { entry(mut v,"e$i",i == 0,translated(part[i*2+1]),"",k,|mut v| {
-                    for key in part[i*2+2].split("+") {
-                        v.row("k$key",ui.Box { w:.Hug,style:v.style(ui.Style { radius:6.0,pad:ui.Insets.xy(8.0,3.0),bg:.Some(ui.Color.over_srgb(k.card,k.text,0.12)) }) }) { mut v => say(mut v,"t",key,11.0,2,k.text) }
+                for i in 0..part.len()/2 { v.col("e$i",ui.Box {}) { mut v =>
+                    if i > 0 { v.rect("line",ui.Box { h:.Fixed(1.0),style:v.style(ui.Style { bg:.Some(ui.Color.over_srgb(k.card,k.text,0.07)) }) }) }
+                    v.row("row",ui.Box { h:.Fixed(38.0),align:.Center,gap:5.0,pad:ui.Insets.xy(14.0,0.0) }) { mut v =>
+                        wide(mut v,"t",translated(part[i*2+1]),13.0,0,k.text)
+                        for key in part[i*2+2].split("+") {
+                            v.row("k$key",ui.Box { w:.Hug,h:.Fixed(22.0),align:.Center,style:v.style(ui.Style { radius:5.0,pad:ui.Insets.xy(7.0,0.0),bg:.Some(ui.Color.over_srgb(k.card,k.text,0.12)) }) }) { mut v => say(mut v,"t",key,11.0,2,k.text) }
+                        }
                     }
-                }) }
+                } }
             })
         }
     },|mut _v| {})
@@ -159,7 +222,7 @@ priv fn keysDialog(mut v:ui.View<Msg>,k:Look) needs { Catalog } {
 priv fn version() -> str { "0.0.2" }
 
 priv fn aboutDialog(mut v:ui.View<Msg>,k:Look) needs { Catalog } {
-    sheet(mut v,"about",translated("About"),420.0,470.0,k,|mut v| {
+    sheet(mut v,"about",translated("About"),400.0,520.0,false,false,k,|mut v| {
         v.col("a",ui.Box { align:.Center,gap:10.0 }) { mut v =>
             icon(mut v,"logo","logo",96.0,k)
             say(mut v,"name","Mission Center",24.0,3,k.text)
@@ -215,26 +278,29 @@ priv fn detailsDialog(d:Desk,mut v:ui.View<Msg>,k:Look) needs { Catalog } {
     let x = d.details
     let t = if x.service { d.services } else { d.tasks }
     let found:Option<Row> = .None
+    let inner = sheetWidth(v.vp(),680.0)-40.0
     for r in t.items { if rowKey(r) == x.key { found = .Some(r.clone()) } }
-    sheet(mut v,"details",translated(if x.unit { "Service Details" } else { "Process Details" }),660.0,640.0,k,|mut v| {
+    sheet(mut v,"details",translated(if x.unit { "Service Details" } else { "Process Details" }),680.0,660.0,true,true,k,|mut v| {
         prose(mut v,"name",x.name,22.0,k.text)
         if x.unit { v.row("tools",ui.Box { w:.Hug,gap:6.0 }) { mut v =>
             for verb in inspectorVerbs() { if t.systemd || (verb != "Enable" && verb != "Disable") { push(mut v,verb,"",translated(verb),false,.Raised,k,found is .Some(_),.Do("verb $verb")) } }
         } }
-        if found is .Some(r) { showFacts(mut v,"usage",usageFacts(r,d.s.options),true,k.accent,k) } else { showFacts(mut v,"usage","*State\tNo longer running",true,k.accent,k) }
-        if x.loading { say(mut v,"loading",translated("Loading"),13.0,0,k.dim) } else { showFacts(mut v,"body",x.text,true,k.accent,k) }
-        v.row("bar",ui.Box { w:.Hug,gap:6.0 }) { mut v =>
+        if found is .Some(r) { showFacts(mut v,"usage",usageFacts(r,d.s.options),true,inner,k.accent,k) } else { showFacts(mut v,"usage","*State\tNo longer running",true,inner,k.accent,k) }
+        if x.loading { say(mut v,"loading",translated("Loading"),13.0,0,k.dim) } else { showFacts(mut v,"body",x.text,true,inner,k.accent,k) }
+    },|mut v| {
+        v.row("bar",ui.Box { gap:8.0,align:.Center }) { mut v =>
+            v.space()
             push(mut v,"refresh","refresh",translated("Refresh"),false,.Raised,k,found is .Some(_) && !x.loading,.Do("details-refresh"))
             push(mut v,"copy","copy",translated("Copy"),false,.Raised,k,!x.loading,.Do("copy-details"))
             if x.logs != "" { push(mut v,"logs","copy",translated("Copy Logs"),false,.Raised,k,true,.Do("copy-logs")) }
         }
-    },|mut _v| {})
+    })
 }
 
 // ---- ejecting a drive
 
 priv fn ejectDialog(d:Desk,mut v:ui.View<Msg>,k:Look) needs { Catalog } {
-    sheet(mut v,"ejecting",translated("Failed To Eject"),560.0,460.0,k,|mut v| {
+    sheet(mut v,"ejecting",translated("Failed To Eject"),560.0,560.0,false,true,k,|mut v| {
         prose(mut v,"why",translated("These programs are using the drive. Ending them may lose unsaved work."),13.0,k.text)
         board(mut v,"list",k,|mut v| {
             for i in 0..d.blockers.len() {
@@ -242,11 +308,13 @@ priv fn ejectDialog(d:Desk,mut v:ui.View<Msg>,k:Look) needs { Catalog } {
                 entry(mut v,"b$i",i == 0,"${r.name}  ·  ${r.pid}",d.blockerFiles.get_cloned(i) ?? "",k,|mut v| push(mut v,"kill","",translated("Kill"),false,.Danger,k,!d.working,.Do("eject-kill $i")))
             }
         })
-        v.row("bar",ui.Box { w:.Hug,gap:6.0 }) { mut v =>
+    },|mut v| {
+        v.row("bar",ui.Box { gap:8.0,align:.Center }) { mut v =>
+            v.space()
             push(mut v,"retry","",translated("Retry"),false,.Raised,k,!d.working,.Do("eject"))
             push(mut v,"all","",translated("Kill All"),false,.Danger,k,!d.working && d.blockers.len() > 0,.Do("eject-kill-all"))
         }
-    },|mut _v| {})
+    })
 }
 
 // ---- additional setup
@@ -359,7 +427,7 @@ priv fn finishSetup(mut u:Setup,r:SetupReply) -> (bool,str) needs { Catalog } {
 priv fn setupDialog(d:Desk,mut v:ui.View<Msg>,k:Look) needs { Catalog } {
     let u = d.setup
     let ready = u.script != ""
-    sheet(mut v,"setup",translated("Additional Setup"),600.0,600.0,k,|mut v| {
+    sheet(mut v,"setup",translated("Additional Setup"),600.0,640.0,false,true,k,|mut v| {
         prose(mut v,"head",translated("Enabling Additional Values"),19.0,k.text)
         prose(mut v,"intro",translated("Some readings need permissions or drivers that are not set up by default. Your desktop asks for your password before anything changes."),13.0,k.text)
         let list = [["CPU temperature","Loads the sensor driver of the processor."],["CPU power draw","Makes the energy counters readable by all users. Programs can abuse them as a side channel to infer sensitive data (CVE-2020-8695 and CVE-2020-12912)."],["Per-process network usage","Grants NetHogs network capture and process inspection privileges."],["Fans","Runs sensor detection and loads the drivers it finds."]]
@@ -374,7 +442,7 @@ priv fn setupDialog(d:Desk,mut v:ui.View<Msg>,k:Look) needs { Catalog } {
             v.col("notice",ui.Box { pad:ui.Insets.all(12.0),style:v.style(ui.Style { radius:12.0,bg:.Some(k.card),border_w:1.0,border:.Some(k.line) }) }) { mut v => prose(mut v,"t",u.notice,13.0,ink) }
         }
     },|mut v| {
-        v.row("bar",ui.Box { gap:8.0,align:.Center,pad:ui.Insets { left:18.0,top:10.0,right:18.0,bottom:14.0,specified:true } }) { mut v =>
+        v.row("bar",ui.Box { gap:8.0,align:.Center }) { mut v =>
             push(mut v,"wiki","external",translated("Open Wiki"),false,.Raised,k,true,.Do("wiki"))
             v.space()
             if u.running { ui.kit.spinner(mut v,"busy",18.0,k.accent) }
@@ -410,8 +478,8 @@ priv fn usageDialog(d:Desk,mut v:ui.View<Msg>,k:Look) needs { Catalog,std.sys.Fs
     for m in d.s.meters { if m.key == "ram" { for part in m.composition { memory += part } } }
     memory = std.num.max(memory,1)
     let metric = r.metric
-    let wide_ = std.num.min(820.0,v.vp().w-24.0)-36.0
-    sheet(mut v,"usage",translated("Usage Log"),820.0,680.0,k,|mut v| {
+    let wide_ = std.num.min(820.0,v.vp().w-24.0)-40.0
+    sheet(mut v,"usage",translated("Usage Log"),820.0,700.0,true,true,k,|mut v| {
         v.col("pick",ui.Box { gap:8.0,align:.Center }) { mut v =>
             choices(mut v,"metric",[translated(m) for m in usageMetrics()],u.metric,k,|i| Msg.Usage(0,i))
             choices(mut v,"range",[translated(x) for x in ["1 hour","6 hours","24 hours","7 days","30 days"]],u.range,k,|i| Msg.Usage(1,i))
@@ -432,7 +500,7 @@ priv fn usageDialog(d:Desk,mut v:ui.View<Msg>,k:Look) needs { Catalog,std.sys.Fs
             let text = "*Average\t${usageValue(r.average,metric,o)}\n*Highest\t${usageValue(r.peak,metric,o)}\n*Recorded\t${if r.seconds < 60 { "${r.seconds} s" } else { duration(r.seconds) }}"
             let sum = usageAmount(r.total,metric,o)
             if sum != "" { text.push("\n*Total\t$sum") }
-            showFacts(mut v,"sum",text,true,k.accent,k)
+            showFacts(mut v,"sum",text,true,wide_,k.accent,k)
             let m = Meter { key:"usage",title:"",model:"",color:usageColors()[metric].clone(),label:"",subtitle:"",stats:"",graph:r.trace.clone(),limit:limit }
             m.options.points = usageBuckets()
             let name = translated(usageMetrics()[metric])
@@ -480,7 +548,7 @@ priv fn usageDialog(d:Desk,mut v:ui.View<Msg>,k:Look) needs { Catalog,std.sys.Fs
             prose(mut v,"state",if !on { "Recording is off. Turn it on in Preferences, Usage Log." } else if !d.recording { "Another window may already be recording. This one only shows the log." } else { "Recording every ${usageEvery(d)} seconds while Mission Center is open." },12.0,k.dim)
         }
     },|mut v| {
-        v.row("bar",ui.Box { gap:8.0,align:.Center,pad:ui.Insets { left:18.0,top:10.0,right:18.0,bottom:14.0,specified:true } }) { mut v =>
+        v.row("bar",ui.Box { gap:8.0,align:.Center }) { mut v =>
             wide(mut v,"where",translated("Exports are saved in your Downloads folder."),11.5,0,k.dim)
             push(mut v,"csv","save","CSV",false,.Raised,k,any,.Do("export csv"))
             push(mut v,"json","save","JSON",false,.Raised,k,any,.Do("export json"))

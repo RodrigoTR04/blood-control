@@ -89,7 +89,7 @@ priv fn smartReport(m:Meter,drive:Map<str,str>,now:u64) -> str needs { std.sys.P
     let updated = number(prop(drive,"$prefix.SmartUpdated"))
     let failing = prop(drive,"Ata.SmartFailing") == "true" || prop(drive,"Controller.SmartCriticalWarning") != ""
     let out = "*Drive Health\t${if failing { "Failing" } else { "Ok" }}\n*Powered On\t${duration(on)}\n*SMART Test Status\t${selftest(prop(drive,"$prefix.SmartSelftestStatus"))}"
-    if updated > 0 { fact(mut out,"*Last Updated","${duration(diff(now,updated))} ago") }
+    if updated > 0 { fact(mut out,"*Last Updated",if diff(now,updated) < 60 { "Just now" } else { "${duration(diff(now,updated))} ago" }) }
     out.push("\n#Smart Data")
     let table = if ata { ataTable(reply) } else { nvmeFacts(propertyReply(reply),m.options) }
     if table == "" { "" } else { "$out$table" }

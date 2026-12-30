@@ -19,9 +19,12 @@ priv struct Look {
     icons:Map<str,ui.ImageId>
     // The control the pointer rests on, by its hint.
     tip:str
+    // How far the open dialog is scrolled, and how far it can be.
+    at:f32
+    most:f32
 }
 
-priv fn look(dark:bool,icons:Map<str,ui.ImageId>,tip:str) -> Look {
+priv fn look(dark:bool,icons:Map<str,ui.ImageId>,tip:str,at:f32,most:f32) -> Look {
     let ink = ui.Color.from_rgb(if dark { 0xffffffu32 } else { 0x2f2f33u32 },1.0)
     let ground = ui.Color.from_rgb(if dark { 0x222226u32 } else { 0xfafafbu32 },1.0)
     Look {
@@ -41,6 +44,8 @@ priv fn look(dark:bool,icons:Map<str,ui.ImageId>,tip:str) -> Look {
         dark:dark
         icons:icons.clone()
         tip:tip.clone()
+        at:at
+        most:most
     }
 }
 
@@ -98,7 +103,7 @@ priv fn choices(mut v:ui.View<Msg>,key:str,names:Vec<str>,picked:u64,k:Look,pick
             let st = v.style(ui.Style { radius:7.0,pad:ui.Insets.xy(12.0,0.0),bg:if i == picked { .Some(ui.Color.over_srgb(k.bg,k.text,0.3)) } else { .None },hover_bg:.Some(ui.Color.over_srgb(k.bg,k.text,0.21)) })
             v.row_ix(i,ui.Box { w:.Hug,h:.Fixed(28.0),align:.Center,style:st }) { mut v =>
                 v.on_click(pick(i))
-                say(mut v,"t",names[i],12.5,2,k.text)
+                say(mut v,"t",names[i],12.5,if i == picked { 2 } else { 0 },k.text)
             }
         }
     }
@@ -130,6 +135,17 @@ priv fn entry(mut v:ui.View<Msg>,key:str,first:bool,title:str,text:str,k:Look,en
     }
 }
 
+// A plain value takes less room than something to change.
+priv fn valueLine(mut v:ui.View<Msg>,key:str,first:bool,title:str,value:str,width:f32,k:Look) {
+    v.col(key,ui.Box {}) { mut v =>
+        if !first { v.rect("line",ui.Box { h:.Fixed(1.0),style:v.style(ui.Style { bg:.Some(ui.Color.over_srgb(k.card,k.text,0.07)) }) }) }
+        v.row("row",ui.Box { align:.Center,gap:16.0,min_h:37.0,pad:ui.Insets.xy(14.0,8.0) }) { mut v =>
+            prose(mut v,"a",title,13.0,k.text)
+            v.text_box("b",value,.Fixed(width),.Hug,v.style(ui.Style { font:type(13.0,0),color:.Some(k.dim),text_align:.Some(.Right) }))
+        }
+    }
+}
+
 priv fn heading(mut v:ui.View<Msg>,key:str,text:str,k:Look) { say(mut v,key,text,14.0,3,k.text) }
 
 priv fn progress(mut v:ui.View<Msg>,key:str,share:f32,width:f32,k:Look) {
@@ -138,30 +154,73 @@ priv fn progress(mut v:ui.View<Msg>,key:str,share:f32,width:f32,k:Look) {
     }
 }
 
-// A dialog over the dimmed window. A click beside it or Escape closes it.
-priv fn sheet(mut v:ui.View<Msg>,key:str,title:str,w:f32,h:f32,k:Look,body:|mut ui.View<Msg>| -> (),foot:|mut ui.View<Msg>| -> ()) {
-    let size = v.vp()
-    let width = std.num.min(w,size.w-24.0)
-    let height = std.num.min(h,size.h-24.0)
-    v.stack(key,ui.Box { h:.Fill,style:v.style(ui.Style { overlay:true,bg:.Some(ui.Color.from_rgb(0u32,0.45)),fade_enter:true,fade_exit:true }) }) { mut v =>
+priv fn sheetGround(k:Look) -> ui.Color { if k.dark { ui.Color.from_rgb(0x2a2a2eu32,1.0) } else { k.bg } }
+
+// The dimmed window with a panel in its middle, as high as what it holds. A
+// click beside it or Escape closes it.
+priv fn frame(mut v:ui.View<Msg>,key:str,width:f32,k:Look,body:|mut ui.View<Msg>| -> ()) {
+    v.stack(key,ui.Box { h:.Fill,style:v.style(ui.Style { overlay:true,bg:.Some(ui.Color.from_rgb(0u32,if k.dark { 0.55 } else { 0.35 })),fade_enter:true,fade_exit:true }) }) { mut v =>
         keys(mut v,false)
         v.rect("beside",ui.Box { h:.Fill })
         v.on_click(.Do("close"))
-        v.col("place",ui.Box { h:.Fill,pad:ui.Insets { left:(size.w-width)/2.0,top:(size.h-height)/2.0,right:0.0,bottom:0.0,specified:true } }) { mut v =>
-            v.col("panel",ui.Box { w:.Fixed(width),h:.Fixed(height),style:v.style(ui.Style { overlay:true,radius:15.0,bg:.Some(if k.dark { ui.Color.from_rgb(0x2a2a2eu32,1.0) } else { k.bg }),border_w:1.0,border:.Some(k.line),clip_children:true,fade_enter:true,fade_exit:true,enter_dy:14.0,shadow_blur:24.0,shadow_dy:8.0,shadow_alpha:0.35 }) }) { mut v =>
-                v.row("head",ui.Box { h:.Fixed(47.0),align:.Center,pad:ui.Insets.xy(8.0,0.0) }) { mut v =>
-                    v.spacer("left",.Fixed(34.0),.Fixed(1.0))
-                    v.space()
-                    say(mut v,"title",title,14.0,3,k.text)
-                    v.space()
-                    push(mut v,"close","close","",false,.Plain,k,true,.Do("close"))
+        v.col("place",ui.Box { h:.Fill,align:.Center,justify:.Center }) { mut v =>
+            v.col("panel",ui.Box { w:.Fixed(width),style:v.style(ui.Style { overlay:true,radius:16.0,bg:.Some(sheetGround(k)),border_w:1.0,border:.Some(ui.Color.over_srgb(sheetGround(k),k.text,0.12)),clip_children:true,fade_enter:true,fade_exit:true,enter_dy:12.0,shadow_blur:40.0,shadow_dy:12.0,shadow_alpha:if k.dark { 0.55 } else { 0.28 } }) }) { mut v => body(mut v) }
+        }
+    }
+}
+
+priv fn closeButton(mut v:ui.View<Msg>,k:Look) {
+    let ground = sheetGround(k)
+    v.row("close",ui.Box { w:.Fixed(26.0),h:.Fixed(26.0),align:.Center,justify:.Center,style:v.style(ui.Style { radius:13.0,bg:.Some(ui.Color.over_srgb(ground,k.text,0.12)),hover_bg:.Some(ui.Color.over_srgb(ground,k.text,0.2)),pressed_bg:.Some(ui.Color.over_srgb(ground,k.text,0.28)) }) }) { mut v =>
+        v.on_click(.Do("close"))
+        icon(mut v,"i","close",12.0,k)
+    }
+}
+
+// Content that scrolls when it is too high. A line above it, a fade below it
+// and a bar beside it tell that there is more.
+priv fn scrolling(mut v:ui.View<Msg>,width:f32,height:f32,tall:bool,k:Look,body:|mut ui.View<Msg>| -> ()) {
+    let ground = sheetGround(k)
+    v.rect("edge",ui.Box { h:.Fixed(1.0),style:v.style(ui.Style { bg:.Some(if k.at > 1.0 { ui.Color.over_srgb(ground,k.text,0.14) } else { ground }) }) })
+    v.stack("view",ui.Box { h:if tall { .Fixed(height) } else { .Hug } }) { mut v =>
+        v.scroll("body",ui.Box { h:if tall { .Fixed(height) } else { .Hug },max_h:height,gap:16.0,pad:ui.Insets { left:20.0,top:8.0,right:20.0,bottom:20.0,specified:true } }) { mut v => body(mut v) }
+        if k.most > 1.0 {
+            v.col("cues",ui.Box { h:.Fixed(height),style:v.style(ui.Style { blocks_input:false }) }) { mut v =>
+                let bar = std.num.max(height*height/(height+k.most),32.0)
+                let y = std.num.min(k.at/k.most,1.0)*(height-bar-8.0)+4.0
+                v.row("track",ui.Box { h:.Fixed(height-36.0),pad:ui.Insets { left:width-9.0,top:std.num.min(y,height-36.0-bar),right:0.0,bottom:0.0,specified:true } }) { mut v =>
+                    v.rect("bar",ui.Box { w:.Fixed(5.0),h:.Fixed(bar),style:v.style(ui.Style { radius:2.5,bg:.Some(ui.Color.over_srgb(ground,k.text,0.3)) }) })
                 }
-                v.scroll("body",ui.Box { h:.Fill,gap:14.0,pad:ui.Insets { left:18.0,top:4.0,right:18.0,bottom:20.0,specified:true } }) { mut v => body(mut v) }
-                v.row("foot",ui.Box { gap:8.0,align:.Center }) { mut v => foot(mut v) }
+                if k.at < k.most-1.0 { v.rect("fade",ui.Box { h:.Fixed(36.0),style:v.style(ui.Style { gradient:.Some(ui.Gradient { from:ground.with_alpha(0.0),to:ground,vertical:true }) }) }) }
             }
         }
     }
 }
+
+priv fn sheetTop(mut v:ui.View<Msg>,title:str,k:Look) {
+    v.row("head",ui.Box { h:.Fixed(50.0),align:.Center,pad:ui.Insets.xy(12.0,0.0) }) { mut v =>
+        v.spacer("left",.Fixed(26.0),.Fixed(1.0))
+        v.text_box("title",title,.Fill,.Fixed(22.0),v.style(ui.Style { font:type(15.0,3),color:.Some(k.text),text_align:.Some(.Center) }))
+        closeButton(mut v,k)
+    }
+}
+
+// A dialog with a title, content up to a height, and maybe a row of actions.
+priv fn sheet(mut v:ui.View<Msg>,key:str,title:str,w:f32,h:f32,tall:bool,footer:bool,k:Look,body:|mut ui.View<Msg>| -> (),foot:|mut ui.View<Msg>| -> ()) {
+    let size = v.vp()
+    let width = sheetWidth(size,w)
+    let room = std.num.min(h,size.h-32.0)-51.0-(if footer { 59.0 } else { 0.0 })
+    frame(mut v,key,width,k,|mut v| {
+        sheetTop(mut v,title,k)
+        scrolling(mut v,width,room,tall,k,|mut v| body(mut v))
+        if footer {
+            v.rect("line",ui.Box { h:.Fixed(1.0),style:v.style(ui.Style { bg:.Some(ui.Color.over_srgb(sheetGround(k),k.text,0.12)) }) })
+            v.row("foot",ui.Box { h:.Fixed(58.0),gap:8.0,align:.Center,pad:ui.Insets.xy(16.0,0.0) }) { mut v => foot(mut v) }
+        }
+    })
+}
+
+priv fn sheetWidth(size:ui.Size,w:f32) -> f32 { std.num.min(w,size.w-24.0) }
 
 // Names the control before it once the pointer rests there.
 priv fn hint(mut v:ui.View<Msg>,text:str,k:Look) {

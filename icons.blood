@@ -30,6 +30,7 @@ priv fn shape(name:str) -> str {
         "save" => "M7 1h2v7l2.5-2.5L13 7l-5 5-5-5 1.5-1.5L7 8zM2 13h12v2H2z"
         "gears" => "M7 1h2l.4 2 1.4.6 1.7-1.1 1.4 1.4-1.1 1.7.6 1.4 2 .4v2l-2 .4-.6 1.4 1.1 1.7-1.4 1.4-1.7-1.1-1.4.6-.4 2H7l-.4-2-1.4-.6-1.7 1.1-1.4-1.4 1.1-1.7L2.6 9.4l-2-.4V7l2-.4.6-1.4-1.1-1.7 1.4-1.4 1.7 1.1L6.600 3zM8 5.500a2.500 2.500 0 1 0 0 5 2.500 2.500 0 0 0 0-5z"
         "program" => "M2 2h12v12H2zm2 4v6h8V6z"
+        "chart" => "M2 9h3v5H2zM6.5 5h3v9h-3zM11 2h3v12h-3z"
         _ => ""
     }
 }
@@ -46,7 +47,7 @@ priv fn pictureFiles() -> Vec<Vec<str>> {
     ]
 }
 
-priv fn shapes() -> Vec<str> { ["menu","pause","play","stop","search","refresh","copy","eject","down","right","up","check","close","grid","restore","filter","save","gears","program"] }
+priv fn shapes() -> Vec<str> { ["menu","pause","play","stop","search","refresh","copy","eject","down","right","up","check","close","grid","restore","filter","save","gears","program","chart"] }
 
 priv fn drawn(name:str,data:[u8],size:u64) -> Picture {
     try {

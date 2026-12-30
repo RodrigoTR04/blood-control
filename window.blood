@@ -105,6 +105,16 @@ priv struct Desk {
     home:str = ""
     clipboard:str = ""
     opened:bool = false
+    sheetAt:f32 = 0.0
+    sheetMost:f32 = 0.0
+}
+
+// Where the scrolling part of the open dialog is.
+priv fn sheetId(d:Desk) -> ui.Id {
+    let key = match d.sheet { .None => return ui.Id.none(), .Prefs => "prefs", .Facts => "facts", .Keys => "keys", .About => "about", .Setup => "setup", .Usage => "usage", .Details => "details", .Eject => "ejecting" }
+    let panel = ui.key("root").child(key).child("place").child("panel")
+    if d.sheet is .Prefs && d.w >= 644.0 { return panel.child("panes").child("page").child("view").child("body") }
+    panel.child("view").child("body")
 }
 
 // ---- slow work, one thing after another beside the window
@@ -275,7 +285,7 @@ priv fn tabs(d:Desk,mut v:ui.View<Msg>,k:Look) needs { Catalog } {
 }
 
 priv fn draw(d:Desk,mut v:ui.View<Msg>) needs { Catalog,std.sys.Fs } {
-    let k = look(dark(d),d.icons,d.tip)
+    let k = look(dark(d),d.icons,d.tip,d.sheetAt,d.sheetMost)
     let size = v.vp()
     let tiny = size.w < 780.0
     let low = size.w < 1000.0
@@ -849,6 +859,7 @@ priv fn savedNumber(saved:Map<str,str>,key:str,initial:u64) -> u64 { std.num.par
 // leaves the pace to the display, however fast it is. Text for the clipboard
 // and new pictures also go to the window here.
 priv fn attend(mut r:ui.app.Runner<ui.app.Main,Msg>,mut d:Desk,fresh:Vec<Picture>) needs { ui.WindowHost } {
+    let moved = false
     if r.find_slot(ui.app.MAIN) is .Some(ix) {
         let leased = r.take_slot(ix)
         if move leased is .Some(slot) {
@@ -860,11 +871,22 @@ priv fn attend(mut r:ui.app.Runner<ui.app.Main,Msg>,mut d:Desk,fresh:Vec<Picture
                 let _ = slot.sh.clipboard_write(d.clipboard)
                 d.clipboard = ""
             }
+            let at:f32 = 0.0
+            let most:f32 = 0.0
+            if slot.session.scene.scroll_range_of(sheetId(d)) is .Some(range) {
+                at = slot.session.scene.scroll_of(sheetId(d))
+                most = range.most
+            }
+            if at != d.sheetAt || most != d.sheetMost {
+                d.sheetAt = at
+                d.sheetMost = most
+                moved = true
+            }
             if slot.session.scene.wants_frame_now() { let _ = slot.sh.post_event(ui.engine.EV_TICK,0u32,0i32,0i32) }
             r.restore_slot(ix,move slot)
         }
     }
-    if fresh.len() > 0 { r.invalidate(ui.app.MAIN) }
+    if fresh.len() > 0 || moved { r.invalidate(ui.app.MAIN) }
 }
 
 pub fn main() {

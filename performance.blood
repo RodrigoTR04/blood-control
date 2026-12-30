@@ -116,7 +116,22 @@ priv fn arrows(text:str) -> str needs { Catalog } { text.replace("↓",translate
 
 // ---- readings
 
-priv fn factHead(mut v:ui.View<Msg>,f:Fact,ink:ui.Color,k:Look) needs { Catalog } {
+// The size at which all values of a row fit, so that they look alike.
+priv fn sharedSize(mut v:ui.View<Msg>,row:Vec<Fact>,room:f32,most:f32) -> f32 needs { Catalog } {
+    let widest:f32 = 1.0
+    for f in row { widest = std.num.max(widest,v.measure_text(translated(f.value),type(most,3))) }
+    std.num.max(std.num.min(most,((most*room/widest)*2.0).to_u64().to_f32()/2.0),10.0)
+}
+
+// The same in a dialog, as a tile.
+priv fn factTile(mut v:ui.View<Msg>,key:str,f:Fact,size:f32,ink:ui.Color,k:Look) needs { Catalog } {
+    v.col(key,ui.Box { gap:3.0,pad:ui.Insets.xy(14.0,11.0),style:v.style(ui.Style { radius:12.0,bg:.Some(k.card),border_w:1.0,border:.Some(ui.Color.over_srgb(k.card,k.text,0.07)) }) }) { mut v =>
+        wide(mut v,"k",translated(f.key),11.0,0,k.dim)
+        v.text_box("v",translated(f.value),.Fill,.Fixed(24.0),v.style(ui.Style { font:type(size,3),color:.Some(k.text) }))
+    }
+}
+
+priv fn factHead(mut v:ui.View<Msg>,f:Fact,size:f32,ink:ui.Color,k:Look) needs { Catalog } {
     v.row("f${f.key}",ui.Box { gap:8.0,h:.Fixed(41.0) }) { mut v =>
         if f.mark != "*" {
             let dashed = f.mark == "-"
@@ -126,28 +141,34 @@ priv fn factHead(mut v:ui.View<Msg>,f:Fact,ink:ui.Color,k:Look) needs { Catalog 
         }
         v.col("t",ui.Box { gap:1.0 }) { mut v =>
             wide(mut v,"k",translated(f.key),11.0,0,k.dim)
-            let text = translated(f.value)
-            wide(mut v,"v",text,if text.len() > 18 { 11.5 } else if text.len() > 12 { 13.0 } else { 16.0 },3,k.text)
+            v.text_box("v",translated(f.value),.Fill,.Fixed(23.0),v.style(ui.Style { font:type(size,3),color:.Some(k.text) }))
         }
     }
 }
 
 // Presents facts. Beside the graphs they are narrow, in dialogs they are boxed.
-priv fn showFacts(mut v:ui.View<Msg>,key:str,text:str,boxed:bool,ink:ui.Color,k:Look) needs { Catalog } {
+priv fn showFacts(mut v:ui.View<Msg>,key:str,text:str,boxed:bool,w:f32,ink:ui.Color,k:Look) needs { Catalog } {
     let list = parseFacts(text)
     let across:u64 = if boxed { 4 } else { 2 }
-    v.col(key,ui.Box { gap:if boxed { 14.0 } else { 7.0 } }) { mut v =>
+    v.col(key,ui.Box { gap:if boxed { 12.0 } else { 7.0 } }) { mut v =>
         let i:u64 = 0
         while i < list.len() {
             let f = list[i]
             let start = i
             if f.mark == "*" || f.mark == "=" || f.mark == "-" {
-                v.row_at("heads",start,ui.Box { gap:10.0 }) { mut v =>
+                let row:Vec<Fact> = []
+                while i < list.len() && row.len() < across && (list[i].mark == "*" || list[i].mark == "=" || list[i].mark == "-") {
+                    row.push(list[i].clone())
+                    i += 1
+                }
+                let gap:f32 = 10.0
+                let each = (w-gap*(across-1).to_f32())/across.to_f32()
+                let size = if boxed { sharedSize(mut v,row,each-30.0,17.0) } else { sharedSize(mut v,row,each-12.0,16.0) }
+                v.row_at("heads",start,ui.Box { gap:gap }) { mut v =>
                     for n in 0..across {
-                        if i < list.len() && (list[i].mark == "*" || list[i].mark == "=" || list[i].mark == "-") {
-                            factHead(mut v,list[i],ink,k)
-                            i += 1
-                        } else { v.spacer("none$n",.Fill,.Fixed(1.0)) }
+                        if n >= row.len() { v.spacer("none$n",.Fill,.Fixed(1.0)) }
+                        else if boxed { factTile(mut v,"t$n",row[n],size,ink,k) }
+                        else { factHead(mut v,row[n],size,ink,k) }
                     }
                 }
                 continue
@@ -156,9 +177,7 @@ priv fn showFacts(mut v:ui.View<Msg>,key:str,text:str,boxed:bool,ink:ui.Color,k:
                 let end = i
                 while end < list.len() && list[end].mark == "" { end += 1 }
                 if boxed { board(mut v,"list$start",k,|mut v| {
-                    for n in start..end { entry(mut v,"e$n",n == start,translated(list[n].key).replace(":",""),"",k,|mut v| {
-                        v.text_box("v",translated(list[n].value),.Fixed(300.0),.Hug,v.style(ui.Style { font:type(13.0,0),color:.Some(k.dim),text_align:.Some(.Right) }))
-                    }) }
+                    for n in start..end { valueLine(mut v,"e$n",n == start,translated(list[n].key).replace(":",""),translated(list[n].value),w*0.55,k) }
                 }) } else {
                     v.col_at("lines",start,ui.Box { gap:6.0 }) { mut v => for n in start..end { v.row_ix(n,ui.Box { gap:12.0 }) { mut v =>
                         v.text_box("k",translated(list[n].key),.Fixed(108.0),.Fixed(16.0),v.style(ui.Style { font:type(11.0,0),color:.Some(k.dim) }))
@@ -172,7 +191,7 @@ priv fn showFacts(mut v:ui.View<Msg>,key:str,text:str,boxed:bool,ink:ui.Color,k:
                 if f.mark == "#" { heading(mut v,"h",translated(f.key),k) }
                 else if f.mark == "%" {
                     wide(mut v,"n",f.key,12.0,0,k.text)
-                    if f.value != "" { progress(mut v,"b",number(f.value).to_f32()/100.0,if boxed { 400.0 } else { 250.0 },k) }
+                    if f.value != "" { progress(mut v,"b",number(f.value).to_f32()/100.0,if boxed { w } else { 250.0 },k) }
                     wide(mut v,"t",f.note,11.0,0,k.dim)
                 } else if f.mark == "~" {
                     v.col("card",ui.Box { pad:ui.Insets.all(12.0),style:v.style(ui.Style { radius:12.0,bg:.Some(k.card),border_w:1.0,border:.Some(k.line) }) }) { mut v =>
@@ -373,7 +392,7 @@ priv fn devicePage(d:Desk,mut v:ui.View<Msg>,w:f32,h:f32,k:Look) needs { Catalog
             }
         }
         v.on_input_masked(ui.InputMask.of(.Down),|move e| match e.kind { .Down { button,.. } => if button is .Right { .Send(Msg.Menu("device",e.rect.x+e.x,e.rect.y+e.y)) } else { .Pass }, _ => .Pass })
-        if info { v.scroll("readings",ui.Box { w:.Fixed(270.0),h:.Fill,pad:ui.Insets { left:0.0,top:42.0,right:0.0,bottom:0.0,specified:true } }) { mut v => showFacts(mut v,"facts",m.stats,false,paint(m.color),k) } }
+        if info { v.scroll("readings",ui.Box { w:.Fixed(270.0),h:.Fill,pad:ui.Insets { left:0.0,top:42.0,right:0.0,bottom:0.0,specified:true } }) { mut v => showFacts(mut v,"facts",m.stats,false,262.0,paint(m.color),k) } }
     }
 }
 
