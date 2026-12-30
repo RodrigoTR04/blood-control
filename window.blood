@@ -1,0 +1,1153 @@
+namespace control
+
+pub enum Msg {
+    Due
+    Poll
+    Slide
+    Sized(f32,f32,bool)
+    Do(str)
+    Set(str,u64)
+    Page(u64)
+    Device(u64)
+    DeviceSwitch(str)
+    Move(u64,f32)
+    Menu(str,f32,f32)
+    Row(u64,u64,f32,f32)
+    Fold(u64)
+    Wheel(f32,f32)
+    Grip
+    Jump(f32,f32)
+    Step(i64)
+    Search(str)
+    PrefPage(u64)
+    Usage(u64,u64)
+    UsageWho(str)
+    Toast(u64)
+}
+
+@derive(Copy)
+priv enum Sheet { None, Prefs, Facts, Keys, About, Setup, Usage, Details, Eject }
+
+priv struct Desk {
+    s:Sample
+    prefs:Map<str,str> = Map.new()
+    defaults:Map<str,Choice> = Map.new()
+    icons:Map<str,ui.ImageId> = Map.new()
+    asked:Set<str> = Set.new()
+    w:f32 = 1120.0
+    h:f32 = 760.0
+    now:u64 = 0
+    page:u64 = 0
+    theme:u64 = 0
+    systemDark:bool = true
+    // The sidebar as chosen, and whether it covers the page on small windows.
+    sidebar:bool = true
+    slid:bool = false
+    info:bool = true
+    compact:bool = false
+    edit:bool = false
+    paused:bool = false
+    // Devices
+    key:str = "cpu"
+    order:Vec<str> = []
+    hidden:Vec<str> = []
+    forced:Vec<str> = []
+    shown:Vec<u64> = []
+    // Tables
+    tasks:Table
+    services:Table
+    units:Vec<Row> = []
+    unitFiles:Vec<Map<str,str>> = []
+    unitsAt:u64 = 0
+    filesAt:u64 = 0
+    listing:bool = false
+    finding:bool = false
+    grip:f32 = 0.0
+    // What is open above the page
+    sheet:Sheet = .None
+    prefPage:u64 = 0
+    menu:str = ""
+    menuX:f32 = 0.0
+    menuY:f32 = 0.0
+    ask:Option<Ask> = .None
+    factsTitle:str = ""
+    facts:str = ""
+    details:Details = Details {}
+    target:Row = Row { id:"",name:"" }
+    toast:str = ""
+    toastId:u64 = 0
+    // Work in progress
+    force:bool = true
+    sampling:bool = false
+    working:bool = false
+    system:str = ""
+    chores:Vec<Chore> = []
+    setup:Setup = Setup {}
+    renew:bool = false
+    ejecting:str = ""
+    blockers:Vec<Row> = []
+    blockerFiles:Vec<str> = []
+    usage:UsageView = UsageView {}
+    usageDir:str = ""
+    recording:bool = false
+    revision:u64 = 0
+    warned:str = ""
+    home:str = ""
+    clipboard:str = ""
+    opened:bool = false
+}
+
+// ---- slow work, one thing after another beside the window
+
+priv enum Chore {
+    None
+    System(str,str,str)
+    Scheme
+    Smart(Meter,Map<str,str>,u64)
+    Eject(Meter)
+    Act(Row,str,bool)
+    Details(Row,bool,bool)
+    Open(str)
+    Network(str)
+}
+
+priv struct Reply {
+    kind:str = ""
+    text:str = ""
+    more:str = ""
+    dark:bool = true
+    known:bool = false
+    ejection:Ejection = Ejection {}
+}
+
+priv fn colourScheme() -> Reply needs { std.sys.Process } {
+    let out = command("busctl",["--user","call","org.freedesktop.portal.Desktop","/org/freedesktop/portal/desktop","org.freedesktop.portal.Settings","Read","ss","org.freedesktop.appearance","color-scheme"])
+    let value = at(words(out),words(out).len()-1)
+    Reply { kind:"scheme",dark:value != "2" && value != "0",known:value == "0" || value == "1" || value == "2" }
+}
+
+priv fn launch(program:str,args:Vec<str>) -> bool needs { std.sys.Process } {
+    let cmd = std.sys.command(program)
+    cmd.args = args.clone()
+    let options = std.sys.SpawnOptions { stdin:.Null,stdout:.Null,stderr:.Null,own_group:true,reset_sigpipe:true,detached:true }
+    let child = std.sys.spawn_io(cmd,options) catch { std.sys.IoError { .. } => { return false } }
+    match move std.sys.IoChild.detach(move child) {
+        .Ok(_) => true
+        .Err(e) => {
+            { let std.sys.IoDetachError { child:left,.. } = move e
+                std.sys.IoChild.abort(move left) }
+            false
+        }
+    }
+}
+
+priv fn choreWorker(jobs:std.sync.Channel<Chore>,done:std.sync.Channel<Reply>) needs { std.sys.Fs,std.sys.Process,Linux } {
+    while true {
+        let job = jobs.recv() catch { std.sync.ChannelClosed { .. } => { return } }
+        let reply = match job {
+            .None => Reply {}
+            .System(desktop,session,terminal) => Reply { kind:"system",text:systemDetails(desktop,session,terminal) }
+            .Scheme => colourScheme()
+            .Smart(m,drive,now) => Reply { kind:"smart",text:smartReport(m,drive,now) }
+            .Eject(m) => Reply { kind:"eject",ejection:ejectDisk(m) }
+            .Act(r,verb,systemd) => Reply { kind:"act",text:act(r,verb,systemd) }
+            .Details(r,unit,systemd) => if unit { Reply { kind:"details",text:serviceFacts(r,systemd),more:serviceLogs(r,systemd) } } else { Reply { kind:"details",text:processFacts(r) } }
+            .Open(address) => {
+                let _ = launch("xdg-open",[address.clone()])
+                Reply {}
+            }
+            .Network(kind) => {
+                let panel = if kind == "Wireless" { "wifi" } else { "network" }
+                let ok = launch("systemsettings",["kcm_networkmanagement"]) || launch("gnome-control-center",[panel.clone()]) || launch("nm-connection-editor",[])
+                Reply { kind:"network",text:if ok { "" } else { "No supported network settings application was found." } }
+            }
+        }
+        if done.send(move reply) is .Err(_) { return }
+    }
+}
+
+// ---- options
+
+priv fn chosenOptions(d:Desk) -> Options {
+    Options {
+        points:pref(d,"points"),mem:pref(d,"mem"),disk:pref(d,"disk"),network:pref(d,"net"),
+        dynamic:pref(d,"dynamic")==1,smooth:pref(d,"smooth")==1,sliding:pref(d,"sliding")==1,
+        kernel:pref(d,"kernel")==1,cpuMode:pref(d,"cpuMode"),cpuBottom:pref(d,"cpuBottom"),
+        middle:pref(d,"middle"),bottom:pref(d,"bottom"),composition:pref(d,"composition")==1,
+        swap:pref(d,"swap")==1,normalized:pref(d,"normalized")==1,merge:pref(d,"merge")==1,
+        muted:pref(d,"muted")==1,separators:pref(d,"separators")==1
+    }
+}
+
+priv fn pace_(d:Desk) -> u64 { std.num.max(pref(d,"interval"),100) }
+
+priv fn dark(d:Desk) -> bool { match d.theme { 1 => false, 2 => true, _ => d.systemDark } }
+
+priv fn save(d:Desk) needs { std.sys.Fs,std.sys.Env } {
+    let dir = configDir()
+    if dir == "" { return }
+    let kept = d.prefs.clone()
+    for pair in [["theme","${d.theme}"],["tasksLayout",saveTable(d.tasks)],["servicesLayout",saveTable(d.services)],["width","${d.w.to_u64()}"],["height","${d.h.to_u64()}"],["tab","${d.page}"],["sidebar",if d.sidebar { "1" } else { "0" }],["info",if d.info { "1" } else { "0" }],["selected",d.key.clone()],["devices",std.text.join(d.order,"|")],["hidden",std.text.join(d.hidden,"|")],["forced",std.text.join(d.forced,"|")]] {
+        kept.insert(pair[0].clone(),pair[1].clone())
+    }
+    let text = ""
+    for key in kept.keys_view() { text.push("$key=${kept.lookup(key) ?? ""}\n") }
+    std.sys.Fs.make_dir_all(dir) ?? ()
+    std.sys.write_text("$dir/display",text) ?? ()
+}
+
+// ---- drawing
+
+priv fn mainMenu(d:Desk) -> Vec<Item> needs { Catalog } {
+    [
+        Item { title:translated("Summary"),keys:"Ctrl+M",act:"summary" }
+        Item { title:translated("Usage Log"),keys:"Ctrl+U",act:"usage" }
+        Item {}
+        Item { title:translated("Preferences"),keys:"Ctrl+,",act:"prefs" }
+        Item { title:translated("System Information"),keys:"Ctrl+A",act:"system" }
+        Item { title:translated("Keyboard Shortcuts"),keys:"Ctrl+?",act:"keys" }
+        Item {}
+        Item { title:translated("Wiki"),act:"wiki" }
+        Item { title:translated("Additional Setup"),act:"setup" }
+        Item {}
+        Item { title:translated("About"),act:"about" }
+    ]
+}
+
+priv fn menuItems(d:Desk) -> Vec<Item> needs { Catalog } {
+    let t = if d.page == 2 { d.services } else { d.tasks }
+    match at(words(d.menu),0) {
+        "main" => mainMenu(d)
+        "device" => deviceMenu(d)
+        "row" => rowMenu(t)
+        "view" => viewMenu(t)
+        "column" => columnMenu(number(at(words(d.menu),1)))
+        "setup" => [Item { title:translated("Revert Additional Setup"),act:"setup-revert" },Item { title:translated("View Script"),act:"setup-view" },Item {},Item { title:translated("Copy Command"),act:"setup-copy" },Item { title:translated("Copy Revert Command"),act:"setup-copy-revert" }]
+        "pref" => {
+            let key = at(words(d.menu),1)
+            let out:Vec<Item> = []
+            if d.defaults.lookup(key) is .Some(c) { for i in 0..c.names.len() { out.push(Item { title:translated(c.names[i]),act:"set $key $i",marks:true,on:pref(d,key) == i }) } }
+            out
+        }
+        _ => []
+    }
+}
+
+priv fn drawMenu(d:Desk,mut v:ui.View<Msg>,k:Look) needs { Catalog } {
+    let kind = at(words(d.menu),0)
+    popup(mut v,d.menuX,d.menuY,if kind == "main" { 300.0 } else if kind == "setup" { 240.0 } else { 260.0 },menuItems(d),k,if kind == "main" { 128.0 } else { 0.0 },|mut v| {
+        if kind != "main" { return }
+        v.row("themes",ui.Box { h:.Fixed(52.0),align:.Center,justify:.Center,gap:18.0 }) { mut v =>
+            for i in 0..3u64 {
+                let fill = if i == 0 { 0x808080u32 } else if i == 1 { 0xffffffu32 } else { 0x202020u32 }
+                v.row_ix(i,ui.Box { w:.Fixed(40.0),h:.Fixed(40.0),style:v.style(ui.Style { radius:20.0,clip_children:true,bg:.Some(ui.Color.from_rgb(fill,1.0)),border_w:if d.theme == i { 3.0 } else { 1.0 },border:.Some(if d.theme == i { k.accent } else { k.dim }) }) }) { mut v =>
+                    v.on_click(.Do("theme $i"))
+                    if i == 0 {
+                        v.rect("l",ui.Box { w:.Fixed(20.0),h:.Fill,style:v.style(ui.Style { bg:.Some(ui.Color.from_rgb(0xffffffu32,1.0)) }) })
+                        v.rect("d",ui.Box { w:.Fixed(20.0),h:.Fill,style:v.style(ui.Style { bg:.Some(ui.Color.from_rgb(0x202020u32,1.0)) }) })
+                    }
+                }
+            }
+        }
+        v.row("l1",ui.Box { h:.Fixed(25.0),align:.Center,pad:ui.Insets.xy(8.0,0.0) }) { mut v => say(mut v,"t",translated("Update Interval"),11.0,3,k.dim) }
+        let steps:Vec<u64> = [500,1000,2000,5000]
+        let picked:u64 = 9
+        for i in 0..4u64 { if steps[i] == pref(d,"interval") { picked = i } }
+        v.row("speeds",ui.Box { h:.Fixed(42.0),justify:.Center,align:.Center }) { mut v => choices(mut v,"c",["0.5 s","1 s","2 s","5 s"],picked,k,|i| Msg.Set("interval",[500u64,1000,2000,5000][i])) }
+        v.rect("rule",ui.Box { h:.Fixed(1.0),style:v.style(ui.Style { bg:.Some(k.line) }) })
+    })
+}
+
+priv fn tabs(d:Desk,mut v:ui.View<Msg>,k:Look) needs { Catalog } {
+    tab(mut v,"t0","speed",translated("Performance"),d.page == 0,k,.Page(0))
+    tab(mut v,"t1","apps",translated("Apps"),d.page == 1,k,.Page(1))
+    tab(mut v,"t2","gears",translated("Services"),d.page == 2,k,.Page(2))
+}
+
+priv fn draw(d:Desk,mut v:ui.View<Msg>) needs { Catalog,std.sys.Fs } {
+    let k = look(dark(d),d.icons)
+    let size = v.vp()
+    let tiny = size.w < 780.0
+    let low = size.w < 1000.0
+    v.stack("root",ui.Box { h:.Fill,style:v.style(ui.Style { bg:.Some(k.bg) }) }) { mut v =>
+        v.row("main",ui.Box { h:.Fill }) { mut v => main_(d,mut v,k,size,tiny,low) }
+        if tiny && !d.compact && d.page == 0 {
+            let full:f32 = if d.edit { 350.0 } else { 290.0 }
+            let out = v.spring("slide",if d.slid { 1.0 } else { 0.0 },motion.SETTLE)
+            if out > 0.01 { v.stack("over",ui.Box { h:.Fill,style:v.style(ui.Style { overlay:true,bg:.Some(ui.Color.from_rgb(0u32,0.4*out)) }) }) { mut v =>
+                v.rect("beside",ui.Box { h:.Fill })
+                v.on_click(.Do("sidebar"))
+                v.stack("panel",ui.Box { w:.Fixed(std.num.max(full*out,1.0)),h:.Fill,style:v.style(ui.Style { overlay:true,bg:.Some(k.side),clip_children:true }) }) { mut v => sideList(d,mut v,full,k) }
+            } }
+        }
+        match d.sheet {
+            .None => {}
+            .Prefs => prefsDialog(d,mut v,k)
+            .Facts => factsDialog(mut v,"facts",d.factsTitle,d.facts,k)
+            .Keys => keysDialog(mut v,k)
+            .About => aboutDialog(mut v,k)
+            .Setup => setupDialog(d,mut v,k)
+            .Usage => usageDialog(d,mut v,k)
+            .Details => detailsDialog(d,mut v,k)
+            .Eject => ejectDialog(d,mut v,k)
+        }
+        if d.menu != "" { drawMenu(d,mut v,k) }
+        if d.ask is .Some(a) { askDialog(a,mut v,k) }
+        if d.toast != "" {
+            v.col("toast",ui.Box { h:.Fill,align:.Center,justify:.End,pad:ui.Insets.all(24.0),style:v.style(ui.Style { overlay:true,blocks_input:false }) }) { mut v =>
+                v.row("t",ui.Box { w:.Hug,align:.Center,pad:ui.Insets.xy(18.0,11.0),style:v.style(ui.Style { radius:20.0,bg:.Some(if k.dark { ui.Color.from_rgb(0x48484cu32,1.0) } else { ui.Color.from_rgb(0x2f2f33u32,1.0) }),fade_enter:true,fade_exit:true,enter_dy:12.0,shadow_blur:14.0,shadow_dy:3.0,shadow_alpha:0.3 }) }) { mut v => say(mut v,"m",d.toast,13.0,2,ui.Color.from_rgb(0xffffffu32,1.0)) }
+            }
+        }
+        keys(mut v,d.sheet is .None && d.menu == "" && d.ask is .None)
+    }
+}
+
+priv fn main_(d:Desk,mut v:ui.View<Msg>,k:Look,size:ui.Size,tiny:bool,low:bool) needs { Catalog } {
+    if d.compact {
+        v.col("compact",ui.Box { h:.Fill,style:v.style(ui.Style { bg:.Some(k.side) }) }) { mut v => sideList(d,mut v,size.w,k) }
+    } else {
+        let full:f32 = if d.edit { 350.0 } else { 290.0 }
+        let beside = !tiny && d.sidebar && d.page == 0
+        let open = v.spring("side",if beside { full } else { 0.0 },motion.SETTLE)
+        if open > 0.5 { v.stack("side",ui.Box { w:.Fixed(open),h:.Fill,style:v.style(ui.Style { bg:.Some(k.side),clip_children:true }) }) { mut v => sideList(d,mut v,full,k) } }
+        v.col("body",ui.Box { h:.Fill }) { mut v =>
+            v.row("bar",ui.Box { h:.Fixed(47.0),align:.Center,gap:4.0,pad:ui.Insets.xy(7.0,0.0) }) { mut v =>
+                if d.page == 0 { push(mut v,"list","sidebar","",if tiny { d.slid } else { d.sidebar },.Plain,k,true,.Do("sidebar")) }
+                v.space()
+                if d.page != 0 && d.finding {
+                    v.row("find",ui.Box { w:.Fixed(std.num.min(420.0,size.w-240.0)),h:.Fixed(34.0),align:.Center,gap:8.0,pad:ui.Insets.xy(10.0,0.0),style:v.style(ui.Style { radius:9.0,bg:.Some(k.raised),border_w:1.0,border:.Some(k.accent) }) }) { mut v =>
+                        icon(mut v,"i","search",16.0,k)
+                        v.field("text",translated("Type a name or PID to search"),if d.page == 2 { d.services.search.clone() } else { d.tasks.search.clone() },ui.FieldSpec { h:.Fixed(30.0),font:.Some(type(13.5,0)),style:v.style(ui.Style { bg:.Some(ui.Color.clear()),color:.Some(k.text) }) },|move text| Msg.Search(move text))
+                    }
+                } else if !low { tabs(d,mut v,k) }
+                v.space()
+                if d.page == 0 { if size.w >= 1050.0 || !d.sidebar { push(mut v,"info","facts","",d.info,.Plain,k,true,.Do("info")) } } else { push(mut v,"search","search","",d.finding,.Plain,k,true,.Do("search")) }
+                push(mut v,"pause",if d.paused { "play" } else { "pause" },"",d.paused,.Plain,k,true,.Do("pause"))
+                push(mut v,"about","info","",false,.Plain,k,true,.Do("system"))
+                push(mut v,"menu","menu","",d.menu == "main",.Plain,k,true,.Do("main-menu"))
+            }
+            let below:f32 = 47.0+(if low { 50.0 } else { 0.0 })
+            v.stack("page",ui.Box { h:.Fill }) { mut v =>
+                if d.page == 0 { v.stack(d.key,ui.Box { h:.Fill,style:v.style(ui.Style { fade_enter:true,fade_exit:true }) }) { mut v => devicePage(d,mut v,size.w-open,size.h-below,k) } }
+                else if d.page == 1 { tablePage(d,d.tasks,mut v,size.w,size.h-below,k) }
+                else { tablePage(d,d.services,mut v,size.w,size.h-below,k) }
+            }
+            if low { v.row("low",ui.Box { h:.Fixed(50.0),align:.Center,justify:.Center,gap:4.0,style:v.style(ui.Style { bg:.Some(k.side) }) }) { mut v => tabs(d,mut v,k) } }
+        }
+    }
+}
+
+priv fn keys(mut v:ui.View<Msg>,bare:bool) {
+    let ctrl = ui.Mods { cmd:true }
+    let letters:[u32;18] = ['q','w',',','a','m','u','f','l','e','x','i','s','r','c','p','t','1','2']
+    let acts = ["quit","quit","prefs","system","summary","usage","search","fold-all","verb Stop","verb Force Stop","details","verb Start","verb Restart","copy-device","pause","sidebar","page 0","page 1"]
+    for i in 0..acts.len() { v.key(ui.KeyIn.Char { ch:letters[i] },ctrl,.Do(acts[i].clone())) }
+    v.key(ui.KeyIn.Char { ch:'3' },ctrl,.Do("page 2"))
+    v.key(ui.KeyIn.Char { ch:'?' },ui.Mods { cmd:true,shift:true },.Do("keys"))
+    v.key(ui.KeyIn.Char { ch:'/' },ui.Mods { cmd:true,shift:true },.Do("keys"))
+    v.key(ui.KeyIn.Escape,ui.Mods {},.Do("escape"))
+    for i in 0..8u64 { v.key(ui.KeyIn.F { n:(i+1).to_u8() },ui.Mods {},.Do("device $i")) }
+    v.key(ui.KeyIn.F { n:9 },ui.Mods {},.Do("sidebar"))
+    v.key(ui.KeyIn.F { n:10 },ui.Mods {},.Do("main-menu"))
+    v.key(ui.KeyIn.F { n:10 },ui.Mods { shift:true },.Do("context"))
+    if bare {
+        v.key(ui.KeyIn.Up,ui.Mods {},.Step(-1))
+        v.key(ui.KeyIn.Down,ui.Mods {},.Step(1))
+        v.key(ui.KeyIn.PageUp,ui.Mods {},.Step(-15))
+        v.key(ui.KeyIn.PageDown,ui.Mods {},.Step(15))
+        v.key(ui.KeyIn.Home,ui.Mods {},.Step(-1000000))
+        v.key(ui.KeyIn.End,ui.Mods {},.Step(1000000))
+        v.key(ui.KeyIn.Left,ui.Mods {},.Do("shut"))
+        v.key(ui.KeyIn.Right,ui.Mods {},.Do("unfold"))
+        v.key(ui.KeyIn.Enter,ui.Mods {},.Do("enter"))
+    }
+}
+
+// ---- reacting
+
+priv fn notify(mut d:Desk,mut cmds:ui.Cmds<Msg>,text:str) needs { Catalog } {
+    if text == "" { return }
+    d.toast = translated(text)
+    d.toastId += 1
+    cmds.after(std.time.millis(4000),.Toast(d.toastId))
+}
+
+priv fn arrange(mut d:Desk) needs { Catalog } {
+    if d.page == 1 { updateTasks(mut d.tasks,d.s) }
+    if d.page == 2 { updateServices(mut d.services,d.units,d.s) }
+}
+
+priv fn listHeight(d:Desk) -> f32 { tableHeight(if d.page == 2 { d.services } else { d.tasks },d.w,d.h-47.0-(if d.w < 1000.0 { 50.0 } else { 0.0 })) }
+
+priv fn openMenu(mut d:Desk,name:str,x:f32,y:f32) {
+    d.menu = name.clone()
+    d.menuX = x
+    d.menuY = y
+}
+
+// Starts an action for a row, after asking when it can do harm.
+priv fn verb(mut d:Desk,name:str) needs { Catalog } {
+    let t = if d.page == 2 { d.services } else { d.tasks }
+    let key = if d.sheet is .Details { d.details.key.clone() } else { t.selected.clone() }
+    for r in t.items {
+        if r.section || rowKey(r) != key { continue }
+        let known = false
+        for pair in verbs(t,r) { if pair[0] == name { known = true } }
+        if !known { return }
+        d.target = r.clone()
+        if needsConsent(name) { d.ask = .Some(Ask { title:"${translated(name)} “${r.name.replace("\\x2d","-")}”?",text:consequence(name,r),yes:translated(name),act:"act $name" }) }
+        else { d.chores.push(.Act(r.clone(),name.clone(),t.systemd)) }
+        return
+    }
+}
+
+// Rows move while the question is open. Acts on the entry it named, and only
+// when a group still has the same members.
+priv fn confirmed(mut d:Desk,mut cmds:ui.Cmds<Msg>,name:str) needs { Catalog } {
+    let t = if d.page == 2 { d.services } else { d.tasks }
+    let current = d.target.clone()
+    for r in t.items { if rowKey(r) == rowKey(d.target) { current = r.clone() } }
+    if std.text.join(current.members,",") != std.text.join(d.target.members,",") {
+        notify(mut d,mut cmds,"The process group changed. Try the action again.")
+        return
+    }
+    d.chores.push(.Act(d.target.clone(),name.clone(),t.systemd))
+}
+
+priv fn openDetails(mut d:Desk) {
+    let t = if d.page == 2 { d.services } else { d.tasks }
+    let pos = position(t)
+    if pos >= t.items.len() || t.items[pos].section { return }
+    let r = t.items[pos].clone()
+    let unit = t.service && r.pid == 0
+    d.details = Details { key:rowKey(r),service:t.service,name:r.name.clone(),unit:unit,loading:true }
+    d.sheet = .Details
+    d.chores.push(.Details(r.clone(),unit,t.systemd))
+}
+
+priv fn unfold(mut d:Desk,pos:u64) needs { Catalog } {
+    if d.page == 2 { toggleFold(mut d.services,pos) } else { toggleFold(mut d.tasks,pos) }
+    arrange(mut d)
+}
+
+priv fn column(mut t:Table,act:str,c:u64) {
+    if act == "column" {
+        if t.away.contains(c) { let _ = t.away.remove(c) } else { let _ = t.away.insert(c) }
+        return
+    }
+    let at:u64 = 0
+    for i in 0..t.order.len() { if t.order[i] == c { at = i } }
+    // Hidden columns do not count as a step.
+    while true {
+        let to = if act == "column-left" { diff(at,1) } else { std.num.min(at+1,t.order.len()-1) }
+        if to == at || t.order[to] == 0 { return }
+        let other = t.order[to]
+        t.order[to] = c
+        t.order[at] = other
+        at = to
+        if !t.away.contains(other) { return }
+    }
+}
+
+priv fn exportPath(d:Desk,kind:str) -> str needs { std.sys.Fs } {
+    let dir = "${d.home}/Downloads"
+    for line in read("${d.home}/.config/user-dirs.dirs").lines() {
+        if line.starts_with("XDG_DOWNLOAD_DIR=") { dir = at(line.split("\""),1).replace("$$HOME",d.home) }
+    }
+    if !(std.sys.Fs.exists(dir) ?? false) { dir = d.home.clone() }
+    let name = "$dir/usage-${dayName(moment(d.s.stamp/1000))}"
+    name
+}
+
+priv fn perform(mut d:Desk,text:str,mut cmds:ui.Cmds<Msg>) needs { Catalog,std.sys.Clock,std.sys.Fs,std.sys.Env } {
+    let w = text.split(" ")
+    let first = w[0]
+    let rest = std.text.join(w.slice(1,w.len())," ")
+    let arg = number(at(w,1))
+    let hadMenu = d.menu != ""
+    if first != "focus" && !(first.ends_with("menu")) { d.menu = "" }
+    let height = listHeight(d)
+    match first {
+        "quit" => cmds.quit()
+        "dismiss" => {}
+        "focus" => {}
+        "close" => d.sheet = .None
+        "escape" => {
+            if d.ask is .Some(_) { d.ask = .None }
+            else if hadMenu {}
+            else if !(d.sheet is .None) { d.sheet = .None }
+            else if d.finding { perform(mut d,"search",mut cmds) }
+            else if d.slid { d.slid = false }
+            else if d.compact { d.compact = false }
+        }
+        "no" => d.ask = .None
+        "yes" => {
+            let what = if d.ask is .Some(a) { a.act.clone() } else { "" }
+            d.ask = .None
+            if what != "" { perform(mut d,what,mut cmds) }
+        }
+        "act" => confirmed(mut d,mut cmds,rest)
+        "verb" => verb(mut d,rest)
+        "page" => {
+            d.page = arg
+            d.compact = false
+            d.finding = false
+            d.unitsAt = 0
+            arrange(mut d)
+        }
+        "device" => {
+            let kind = deviceNames()[std.num.min(arg,7)].clone()
+            for i in d.shown {
+                let m = d.s.meters[i]
+                if meterKind(m) == kind || (kind == "Network" && m.category != "") {
+                    d.key = m.key.clone()
+                    d.page = 0
+                    break
+                }
+            }
+        }
+        "sidebar" => if d.w < 780.0 { d.slid = !d.slid } else { d.sidebar = !d.sidebar }
+        "info" => d.info = !d.info
+        "summary" => {
+            d.compact = !d.compact
+            d.edit = false
+            d.sheet = .None
+        }
+        "edit" => {
+            d.edit = !d.edit
+            listDevices(mut d)
+        }
+        "show-all" => {
+            d.hidden.clear()
+            d.forced = [m.key.clone() for m in d.s.meters if !enabled(d,m)]
+        }
+        "hide-all" => {
+            d.forced.clear()
+            d.hidden = [m.key.clone() for m in d.s.meters]
+        }
+        "reset-devices" => {
+            d.order.clear()
+            d.hidden.clear()
+            d.forced.clear()
+            listDevices(mut d)
+        }
+        "device-up" => {
+            moveDevice(mut d,devicePlace(d),diff(devicePlace(d),1))
+            listDevices(mut d)
+        }
+        "device-down" => {
+            moveDevice(mut d,devicePlace(d),devicePlace(d)+1)
+            listDevices(mut d)
+        }
+        "copy-device" => if device(d) is .Some(m) {
+            d.clipboard = "${deviceTitle(m.title)}: ${m.model}\n${factText(m.stats)}"
+            notify(mut d,mut cmds,"Copied to clipboard")
+        }
+        "copy-facts" => {
+            d.clipboard = factText(d.facts)
+            notify(mut d,mut cmds,"Copied to clipboard")
+        }
+        "copy-details" => {
+            d.clipboard = factText(d.details.text)
+            notify(mut d,mut cmds,"Copied to clipboard")
+        }
+        "copy-logs" => {
+            d.clipboard = d.details.logs.clone()
+            notify(mut d,mut cmds,"Copied to clipboard")
+        }
+        "pause" => d.paused = !d.paused
+        "main-menu" => if d.menu == "main" { d.menu = "" } else { openMenu(mut d,"main",d.w-308.0,46.0) }
+        "context" => if d.page == 0 { openMenu(mut d,"device",d.w/2.0,120.0) } else { openMenu(mut d,"row",220.0,d.h/3.0) }
+        "theme" => {
+            d.theme = arg
+            d.icons = Map.new()
+        }
+        "prefs" => d.sheet = .Prefs
+        "keys" => d.sheet = .Keys
+        "about" => d.sheet = .About
+        "usage" => d.sheet = .Usage
+        "setup" => {
+            d.setup.states = setupStates(d.s)
+            d.sheet = .Setup
+        }
+        "wiki" => d.chores.push(.Open("https://gitlab.com/mission-center-devs/mission-center/-/wikis/home"))
+        "website" => d.chores.push(.Open("https://missioncenter.io/"))
+        "system" => if d.system == "" { notify(mut d,mut cmds,"Loading") } else {
+            let all = d.system.clone()
+            let hardware = ""
+            fact(mut hardware,"Model","${read("/sys/class/dmi/id/sys_vendor")} ${read("/sys/class/dmi/id/product_name")}".trim())
+            fact(mut hardware,"Firmware",read("/sys/class/dmi/id/bios_version"))
+            for m in d.s.meters {
+                if meterKind(m) == "Fan" || m.category == "Virtual" || m.category == "VPN" { continue }
+                fact(mut hardware,deviceTitle(m.title),if m.key == "ram" { "${m.model} RAM" } else { m.model.clone() })
+            }
+            if hardware != "" { all.push("\n#Hardware$hardware") }
+            d.factsTitle = "System Information"
+            d.facts = move all
+            d.sheet = .Facts
+        }
+        "network" => if device(d) is .Some(m) { d.chores.push(.Network(m.category.clone())) }
+        "smart" => if device(d) is .Some(m) {
+            d.working = true
+            d.chores.push(.Smart(m.clone(),d.s.registry.disks.lookup(m.key[5..m.key.len()].clone()) ?? Map.new(),wallSeconds()))
+        }
+        "eject" => if device(d) is .Some(m) {
+            d.ejecting = "${m.key}:${m.removableSeq}"
+            if d.sheet is .Eject { perform(mut d,"eject-now",mut cmds) }
+            else { d.ask = .Some(Ask { title:"Eject ${m.model}?",text:"Its file systems are unmounted and the drive is powered off.",yes:translated("Eject"),act:"eject-now" }) }
+        }
+        "eject-now" => if device(d) is .Some(m) {
+            if d.ejecting == "${m.key}:${m.removableSeq}" && m.removableSeq != "" {
+                d.working = true
+                d.sheet = .None
+                d.chores.push(.Eject(m.clone()))
+            } else { notify(mut d,mut cmds,"The drive changed. Try again.") }
+        }
+        "eject-kill" => if arg < d.blockers.len() { d.chores.push(.Act(d.blockers[arg].clone(),"Force Stop",false)) }
+        "eject-kill-all" => for r in d.blockers { d.chores.push(.Act(r.clone(),"Force Stop",false)) }
+        "details" => openDetails(mut d)
+        "details-refresh" => {
+            let t = if d.details.service { d.services } else { d.tasks }
+            for r in t.items { if rowKey(r) == d.details.key {
+                d.details.loading = true
+                d.chores.push(.Details(r.clone(),d.details.unit,t.systemd))
+            } }
+        }
+        "search" => {
+            d.finding = !d.finding && d.page != 0
+            if d.finding { cmds.focus(ui.key("root").child("main").child("body").child("bar").child("find").child("text")) }
+            else {
+                d.tasks.search = ""
+                d.services.search = ""
+                arrange(mut d)
+            }
+        }
+        "set" => react(mut d,.Set(at(w,1),number(at(w,2))),mut cmds)
+        "view-menu" => {}
+        "tree" => {
+            if d.page == 2 { d.services.nested = !d.services.nested } else { d.tasks.nested = !d.tasks.nested }
+            arrange(mut d)
+        }
+        "fold-all" => {
+            if d.page == 2 {
+                d.services.expandAll = !d.services.expandAll
+                d.services.folded = Set.new()
+            } else {
+                d.tasks.expandAll = !d.tasks.expandAll
+                d.tasks.folded = Set.new()
+            }
+            arrange(mut d)
+        }
+        "column" => if d.page == 2 { column(mut d.services,first,arg) } else { column(mut d.tasks,first,arg) }
+        "column-left" => if d.page == 2 { column(mut d.services,first,arg) } else { column(mut d.tasks,first,arg) }
+        "column-right" => if d.page == 2 { column(mut d.services,first,arg) } else { column(mut d.tasks,first,arg) }
+        "reset-columns" => if d.page == 2 { resetColumns(mut d.services) } else { resetColumns(mut d.tasks) }
+        "sort" => {
+            if d.page == 2 { sortBy(mut d.services,arg) } else { sortBy(mut d.tasks,arg) }
+            arrange(mut d)
+        }
+        "filter" => {
+            d.services.mask = d.services.mask^(1 << arg)
+            arrange(mut d)
+            limitScroll(mut d.services,height)
+        }
+        "no-filter" => {
+            d.services.mask = 0
+            arrange(mut d)
+        }
+        "shut" => {
+            let t = if d.page == 2 { d.services } else { d.tasks }
+            let pos = position(t)
+            if d.page != 0 && pos < t.items.len() && t.items[pos].branch && t.items[pos].open { unfold(mut d,pos) }
+        }
+        "unfold" => {
+            let t = if d.page == 2 { d.services } else { d.tasks }
+            let pos = position(t)
+            if d.page != 0 && pos < t.items.len() && t.items[pos].branch && !t.items[pos].open { unfold(mut d,pos) }
+        }
+        "enter" => {
+            let t = if d.page == 2 { d.services } else { d.tasks }
+            let pos = position(t)
+            if d.page != 0 && pos < t.items.len() { if t.items[pos].section { unfold(mut d,pos) } else { openDetails(mut d) } }
+        }
+        "setup-run" => startSetup(mut d,false)
+        "setup-revert" => startSetup(mut d,true)
+        "setup-view" => {
+            d.facts = ""
+            listing(mut d.facts,setupName(),d.setup.script)
+            d.factsTitle = "View Script"
+            d.sheet = .Facts
+        }
+        "setup-copy" => {
+            d.clipboard = setupCommand(d.setup.helper,d.setup.source,false)
+            d.setup.tone = ""
+            d.setup.notice = translated("Command copied. Paste it into a terminal to run it there.")
+        }
+        "setup-copy-revert" => {
+            d.clipboard = setupCommand(d.setup.helper,d.setup.source,true)
+            d.setup.tone = ""
+            d.setup.notice = translated("Command copied. Paste it into a terminal to run it there.")
+        }
+        "ask-delete-log" => d.ask = .Some(Ask { title:"Delete the usage log?",text:"Everything recorded so far is removed. Exported files are kept.",yes:translated("Delete"),act:"delete-log" })
+        "delete-log" => {
+            d.usage.report = Report {}
+            d.usage.key = ""
+            d.warned = "wipe"
+            notify(mut d,mut cmds,"Usage log deleted")
+        }
+        "export" => {
+            let now = wallSeconds()
+            let dir = exportPath(d,rest)
+            let base = std.path.parent(dir) ?? d.home
+            let path = "$base/usage-${dayName(moment(now))}.$rest"
+            let n:u64 = 2
+            while std.sys.Fs.exists(path) ?? false {
+                path = "$base/usage-${dayName(moment(now))}-$n.$rest"
+                n += 1
+            }
+            d.usage.exporting.push(UsageJob { dir:d.usageDir.clone(),span:usageSpans()[d.usage.range],until:now,path:path,json:rest == "json" })
+        }
+        _ => {}
+    }
+}
+
+priv fn startSetup(mut d:Desk,revert:bool) needs { Catalog } {
+    if d.setup.running || d.setup.script == "" { return }
+    d.setup.running = true
+    d.setup.reverting = revert
+    d.setup.tone = "start"
+    d.setup.notice = translated("Waiting for your password and running the script. You can keep using Mission Center meanwhile.")
+}
+
+priv fn react(mut d:Desk,m:Msg,mut cmds:ui.Cmds<Msg>) needs { Catalog,std.sys.Clock,std.sys.Fs,std.sys.Env } {
+    d.now = std.sys.Clock.now()/1000000
+    let height = listHeight(d)
+    match m {
+        .Due => d.force = d.force || !d.paused
+        .Poll => {}
+        .Slide => {}
+        .Sized(w,h,focused) => {
+            if focused && d.theme == 0 { d.chores.push(.Scheme) }
+            d.w = w
+            d.h = h
+            limitScroll(mut d.tasks,listHeight(d))
+            limitScroll(mut d.services,listHeight(d))
+        }
+        .Do(text) => perform(mut d,text,mut cmds)
+        .Set(key,value) => {
+            d.prefs.insert(key.clone(),"$value")
+            d.s.options = chosenOptions(d)
+            listDevices(mut d)
+            arrange(mut d)
+            d.force = true
+        }
+        .Page(p) => perform(mut d,"page $p",mut cmds)
+        .Device(i) => if i < d.shown.len() {
+            d.key = d.s.meters[d.shown[i]].key.clone()
+            if !d.edit { d.slid = false }
+        }
+        .DeviceSwitch(key) => switchDevice(mut d,key)
+        .Move(from,dy) => {
+            let steps = ((if dy < 0.0 { 0.0-dy } else { dy })/80.0+0.5).to_u64()
+            moveDevice(mut d,from,if dy < 0.0 { diff(from,steps) } else { std.num.min(from+steps,diff(d.shown.len(),1)) })
+            listDevices(mut d)
+        }
+        .Menu(name,x,y) => openMenu(mut d,name,x,y)
+        .Row(i,clicks,x,y) => {
+            let t = if d.page == 2 { d.services } else { d.tasks }
+            if i >= t.items.len() { return }
+            let r = t.items[i].clone()
+            let key = rowKey(r)
+            if d.page == 2 { d.services.selected = key.clone() } else { d.tasks.selected = key.clone() }
+            if clicks == 9 { if !r.section { openMenu(mut d,"row",x,y) } }
+            else if r.section { unfold(mut d,i) }
+            else if clicks == 2 { openDetails(mut d) }
+        }
+        .Fold(i) => unfold(mut d,i)
+        .Wheel(dy,h) => if d.page == 2 {
+            d.services.scroll += dy
+            limitScroll(mut d.services,h)
+        } else {
+            d.tasks.scroll += dy
+            limitScroll(mut d.tasks,h)
+        }
+        .Grip => d.grip = if d.page == 2 { d.services.scroll } else { d.tasks.scroll }
+        .Jump(by,h) => if d.page == 2 {
+            d.services.scroll = d.grip+by
+            limitScroll(mut d.services,h)
+        } else {
+            d.tasks.scroll = d.grip+by
+            limitScroll(mut d.tasks,h)
+        }
+        .Step(by) => if d.page == 0 {
+            if d.shown.len() == 0 { return }
+            let at = devicePlace(d)
+            let to = if by < 0 { diff(at,(0-by).to_u64()) } else { std.num.min(at+by.to_u64(),d.shown.len()-1) }
+            d.key = d.s.meters[d.shown[to]].key.clone()
+        } else if d.page == 2 { step(mut d.services,by,height) } else { step(mut d.tasks,by,height) }
+        .Search(text) => {
+            if d.page == 2 {
+                d.services.search = text.clone()
+                d.services.scroll = 0.0
+            } else {
+                d.tasks.search = text.clone()
+                d.tasks.scroll = 0.0
+            }
+            arrange(mut d)
+        }
+        .PrefPage(i) => d.prefPage = i
+        .Usage(which,i) => if which == 0 { d.usage.metric = i } else { d.usage.range = i }
+        .UsageWho(id) => d.usage.chosen = if d.usage.chosen == id { "" } else { id.clone() }
+        .Toast(id) => if id == d.toastId { d.toast = "" }
+    }
+}
+
+priv fn savedNumber(saved:Map<str,str>,key:str,initial:u64) -> u64 { std.num.parse_u64(saved.lookup(key) ?? "") ?? initial }
+
+// ---- the main loop
+
+// The Linux host ticks animations 120 times a second. A tick after every frame
+// leaves the pace to the display, however fast it is. Text for the clipboard
+// and new pictures also go to the window here.
+priv fn attend(mut r:ui.app.Runner<ui.app.Main,Msg>,mut d:Desk,fresh:Vec<Picture>) needs { ui.WindowHost } {
+    if r.find_slot(ui.app.MAIN) is .Some(ix) {
+        let leased = r.take_slot(ix)
+        if move leased is .Some(slot) {
+            for p in fresh {
+                let id = if p.width > 0 { slot.sh.upload_image(p.pixels.view_of(),p.width,p.height) } else { ui.ImageId.none() }
+                if !id.is_none() { d.icons.insert(p.name.clone(),id) }
+            }
+            if d.clipboard != "" {
+                let _ = slot.sh.clipboard_write(d.clipboard)
+                d.clipboard = ""
+            }
+            if slot.session.scene.wants_frame_now() { let _ = slot.sh.post_event(ui.engine.EV_TICK,0u32,0i32,0i32) }
+            r.restore_slot(ix,move slot)
+        }
+    }
+    if fresh.len() > 0 { r.invalidate(ui.app.MAIN) }
+}
+
+pub fn main() {
+    provide { ui.WindowHost,std.Unsafe,Nv,std.tasks.PoolTasks,std.sys.Host,Linux } {
+        let s = Sample { environment:environment(),configDir:overrides() }
+        let nv = nvOpen()
+        defer nvClose(nv)
+        s.graphics = nvRead(nv)
+        refresh(mut s)
+        if std.os.args().contains("--snapshot") {
+            snapshot(s)
+            return
+        }
+        let base = assets()
+        let wanted:Vec<str> = []
+        for name in ["LC_ALL","LC_MESSAGES","LANG"] { if wanted.len() == 0 && (std.sys.Env.var(name) ?? "") != "" { wanted.push(std.sys.Env.var(name) ?? "") } }
+        if at(wanted,0) != "C" { for x in (std.sys.Env.var("LANGUAGE") ?? "").split(":") { if x != "" { wanted.insert(wanted.len()-1,x.clone()) ?? () } } }
+        let book = loadBook(if std.sys.Fs.exists("$base/build/locale") ?? false { "$base/build/locale" } else { "$base/../share/locale" },wanted)
+        provide { Catalog.Loaded(book) } { desktop(move s,nv,base) }
+    }
+}
+
+priv fn desktop(move s:Sample,nv:u64,base:str) needs { ui.WindowHost,Catalog,Nv,std.Unsafe,std.tasks.Tasks,Linux,std.sys.Fs,std.sys.Process,std.sys.Clock,std.sys.Env } {
+    let saved = loadSettings(configDir())
+    let systemd = std.sys.Fs.exists("/run/systemd/system") ?? false
+    let sorting = saved.lookup("remember") == .Some("1")
+    let ordering = saved.lookup("order") == .Some("1")
+    let d = Desk {
+        s:move s
+        prefs:saved.clone()
+        defaults:defaults()
+        tasks:newTable(false,systemd,saved.lookup("tasksLayout") ?? "",sorting,ordering)
+        services:newTable(true,systemd,saved.lookup("servicesLayout") ?? "",sorting,ordering)
+        w:std.num.clamp(savedNumber(saved,"width",1120),400,8192).to_f32()
+        h:std.num.clamp(savedNumber(saved,"height",760),400,8192).to_f32()
+        page:std.num.min(savedNumber(saved,"tab",0),2)
+        theme:std.num.min(savedNumber(saved,"theme",0),2)
+        sidebar:savedNumber(saved,"sidebar",1) == 1
+        info:savedNumber(saved,"info",1) == 1
+        key:saved.lookup("selected") ?? "cpu"
+        order:exceptKey((saved.lookup("devices") ?? "").split("|"),"")
+        hidden:exceptKey((saved.lookup("hidden") ?? "").split("|"),"")
+        forced:exceptKey((saved.lookup("forced") ?? "").split("|"),"")
+        setup:findSetup(base)
+        usageDir:stateDir()
+        home:std.sys.Env.var("HOME") ?? "/"
+    }
+    d.s.options = chosenOptions(d)
+    listDevices(mut d)
+    arrange(mut d)
+    d.chores.push(.Scheme)
+    d.chores.push(.System(std.sys.Env.var("XDG_CURRENT_DESKTOP") ?? "",std.sys.Env.var("XDG_SESSION_TYPE") ?? "",std.sys.Env.var("XDG_VTNR") ?? ""))
+    if saved.len() == 0 && configDir() != "" {
+        d.setup.states = setupStates(d.s)
+        d.sheet = .Setup
+    }
+    // Workers do everything slow. Each has at most one job in flight.
+    let samples:std.sync.Channel<Sample> = std.sync.Channel.new(1)
+    let sampled:std.sync.Channel<Sample> = std.sync.Channel.new(1)
+    let requests:std.sync.Channel<UnitRequest> = std.sync.Channel.new(1)
+    let listed_:std.sync.Channel<UnitSample> = std.sync.Channel.new(1)
+    let analyses:std.sync.Channel<UsageJob> = std.sync.Channel.new(1)
+    let analysed:std.sync.Channel<UsageResult> = std.sync.Channel.new(1)
+    let chores:std.sync.Channel<Chore> = std.sync.Channel.new(1)
+    let replies:std.sync.Channel<Reply> = std.sync.Channel.new(8)
+    let rates:std.sync.Channel<Map<u64,u64>> = std.sync.Channel.new(1)
+    let again:std.sync.Channel<bool> = std.sync.Channel.new(1)
+    let notes:std.sync.Channel<Note> = std.sync.Channel.new(1)
+    let noted:std.sync.Channel<NoteReply> = std.sync.Channel.new(4)
+    let setups:std.sync.Channel<Vec<str>> = std.sync.Channel.new(1)
+    let setupDone:std.sync.Channel<SetupReply> = std.sync.Channel.new(1)
+    let stop:std.sync.Channel<bool> = std.sync.Channel.new(1)
+    let icons:std.sync.Channel<Vec<str>> = std.sync.Channel.new(1)
+    let iconsDone:std.sync.Channel<Vec<Picture>> = std.sync.Channel.new(1)
+    let home = d.home.clone()
+    let dirs = d.s.environment.dataDirs.clone()
+    let logDir = d.usageDir.clone()
+    scope {
+        let a = fork { sampler(samples,sampled,nv) }
+        let b = fork { lister(requests,listed_,systemd) }
+        let c = fork { analyst(analyses,analysed) }
+        let e = fork { choreWorker(chores,replies) }
+        let f = fork { monitorTraffic(rates,again) }
+        let g = fork { recorder(logDir,notes,noted) }
+        let h = fork { setupWorker(setups,setupDone,stop) }
+        let i = fork { iconWorker(icons,iconsDone,home,dirs) }
+        let r = ui.app.Runner.open<ui.app.Main,Msg>()
+        let toned:u64 = 9
+        let busy = false
+        let loading = false
+        let pending = true
+        while r.next(mut d,|d,mut sh| {
+            // The first title becomes the name of the application, which ties
+            // the window to its icon.
+            sh.window(ui.app.MAIN,if d.opened { "Mission Center" } else { "io.missioncenter.Blood" },std.num.clamp(savedNumber(saved,"width",1120),400,8192).to_f32(),std.num.clamp(savedNumber(saved,"height",760),400,8192).to_f32())
+            sh.on_change(|n| Msg.Sized(n.w,n.h,n.focused))
+            sh.every("due",std.time.millis(pace_(d).to_i64()),.Due)
+            // Looks for answers often only while some are expected.
+            sh.every("poll",std.time.millis(if pending { 15 } else { 250 }),.Poll)
+            if d.s.options.sliding && d.page == 0 && !d.paused { sh.every("slide",std.time.millis(16),.Slide) }
+        },|_id,d,mut v| draw(d,mut v),|mut d,move m,mut c| react(mut d,m,mut c)) {
+            let fresh:Vec<Picture> = []
+            let dirty = !d.opened
+            d.opened = true
+            // Pictures in the colour of the theme.
+            let tone:u64 = if dark(d) { 1 } else { 0 }
+            if tone != toned || d.icons.len() == 0 {
+                toned = tone
+                d.icons = Map.new()
+                d.asked = Set.new()
+                fresh = pictures(base,dark(d))
+            }
+            if rates.try_recv() is .Ok(x) {
+                d.s.traffic = x.clone()
+                d.s.trafficStamp = std.sys.Clock.now()/1000000
+            }
+            if d.force && !d.sampling {
+                d.force = false
+                if samples.try_send(d.s.clone()) is .Ok(_) { d.sampling = true }
+            }
+            if d.sampling && sampled.try_recv() is .Ok(next) {
+                let traffic = d.s.traffic.clone()
+                let stamp = d.s.trafficStamp
+                d.s = next.clone()
+                d.s.traffic = move traffic
+                d.s.trafficStamp = stamp
+                d.s.options = chosenOptions(d)
+                d.sampling = false
+                d.now = std.sys.Clock.now()/1000000
+                listDevices(mut d)
+                columnTotals(mut d.tasks,d.s)
+                columnTotals(mut d.services,d.s)
+                arrange(mut d)
+                if d.sheet is .Setup { d.setup.states = setupStates(d.s) }
+                let cores = if d.s.meters.len() > 0 { d.s.meters[0].cores.len() } else { 1 }
+                let on = pref(d,"log") == 1
+                let wipe = d.warned == "wipe"
+                let note = Note { on:on,wipe:wipe,now:wallSeconds(),elapsed:d.s.elapsed,every:usageEvery(d),keep:usageKeep(d) }
+                if on {
+                    note.load = systemLoad(d.s)
+                    note.who = consumers(d.s,cores)
+                }
+                if notes.try_send(move note) is .Ok(_) { if wipe { d.warned = "" } }
+                dirty = true
+            }
+            if noted.try_recv() is .Ok(n) {
+                dirty = dirty || n.revision != d.revision || n.locked != d.recording
+                d.recording = n.locked
+                d.revision = n.revision
+                if n.warning != "" && n.warning != d.warned { d.toast = translated(n.warning) }
+                if d.warned != "wipe" { d.warned = n.warning.clone() }
+            }
+            if d.page == 2 && !d.listing && (d.unitsAt == 0 || diff(d.now,d.unitsAt) >= 4000) {
+                // The unit list alone is quick, so it comes first. Unit files
+                // take seconds on some systems and follow after.
+                let reload = d.units.len() > 0 && (d.filesAt == 0 || diff(d.now,d.filesAt) > 300000)
+                d.unitsAt = std.num.max(d.now,1)
+                if reload { d.filesAt = d.now }
+                if requests.try_send(UnitRequest { known:d.unitFiles.clone(),reload:reload }) is .Ok(_) { d.listing = true }
+            }
+            if d.listing && listed_.try_recv() is .Ok(x) {
+                d.units = x.rows.clone()
+                d.unitFiles = x.files.clone()
+                attachServices(mut d.units,d.s.processes,false)
+                attachServices(mut d.units,d.s.processes,true)
+                d.listing = false
+                if d.filesAt == 0 { d.unitsAt = 0 }
+                arrange(mut d)
+                dirty = true
+            }
+            if !busy && d.chores.len() > 0 {
+                let job = d.chores[0].clone()
+                d.chores = d.chores.slice(1,d.chores.len())
+                if chores.try_send(move job) is .Ok(_) { busy = true }
+            }
+            if replies.try_recv() is .Ok(x) {
+                busy = false
+                dirty = true
+                finished(mut d,x)
+            }
+            if d.setup.tone == "start" {
+                d.setup.tone = ""
+                let _ = setups.try_send(setupArguments(d.setup.helper,d.setup.script,d.setup.reverting))
+            }
+            if d.setup.running && setupDone.try_recv() is .Ok(x) {
+                let (changed,brief) = finishSetup(mut d.setup,x)
+                if changed {
+                    let _ = again.try_send(true)
+                    d.force = true
+                }
+                if !(d.sheet is .Setup) { d.toast = translated(brief) }
+                dirty = true
+            }
+            usageWork(mut d,analyses,analysed,mut dirty)
+            // Icons of applications are looked up when they first appear.
+            if !loading {
+                let need:Vec<str> = []
+                for x in d.s.apps { if !d.asked.contains(x.id) && need.len() < 24 { need.push(x.id.clone()) } }
+                if need.len() > 0 {
+                    for x in need { let _ = d.asked.insert(x.clone()) }
+                    if icons.try_send(move need) is .Ok(_) { loading = true }
+                }
+            }
+            if loading && iconsDone.try_recv() is .Ok(x) {
+                loading = false
+                for p in x { fresh.push(p.clone()) }
+            }
+            pending = d.sampling || d.listing || busy || loading || d.setup.running || d.usage.busy != "" || d.chores.len() > 0
+            if dirty { r.invalidate(ui.app.MAIN) }
+            attend(mut r,mut d,fresh)
+        }
+        r.close()
+        std.sync.Channel.close(samples)
+        std.sync.Channel.close(requests)
+        std.sync.Channel.close(analyses)
+        std.sync.Channel.close(chores)
+        std.sync.Channel.close(again)
+        std.sync.Channel.close(notes)
+        std.sync.Channel.close(setups)
+        std.sync.Channel.close(stop)
+        std.sync.Channel.close(icons)
+        save(d)
+        std.tasks.Task.join_ok(move a)
+        std.tasks.Task.join_ok(move b)
+        std.tasks.Task.join_ok(move c)
+        std.tasks.Task.join_ok(move e)
+        std.tasks.Task.join_ok(move f)
+        std.tasks.Task.join_ok(move g)
+        std.tasks.Task.join_ok(move h)
+        std.tasks.Task.join_ok(move i)
+    }
+    std.sync.Channel.release(move samples)
+    std.sync.Channel.release(move sampled)
+    std.sync.Channel.release(move requests)
+    std.sync.Channel.release(move listed_)
+    std.sync.Channel.release(move analyses)
+    std.sync.Channel.release(move analysed)
+    std.sync.Channel.release(move chores)
+    std.sync.Channel.release(move replies)
+    std.sync.Channel.release(move rates)
+    std.sync.Channel.release(move again)
+    std.sync.Channel.release(move notes)
+    std.sync.Channel.release(move noted)
+    std.sync.Channel.release(move setups)
+    std.sync.Channel.release(move setupDone)
+    std.sync.Channel.release(move stop)
+    std.sync.Channel.release(move icons)
+    std.sync.Channel.release(move iconsDone)
+}
+
+priv fn finished(mut d:Desk,x:Reply) needs { Catalog,std.sys.Fs } {
+    match x.kind {
+        "system" => d.system = x.text.clone()
+        "scheme" => if x.known { d.systemDark = x.dark }
+        "act" => {
+            d.toast = translated(if x.text == "" { "Done" } else { x.text.clone() })
+            d.force = true
+            d.unitsAt = 0
+            d.filesAt = 0
+        }
+        "network" => if x.text != "" { d.ask = .Some(Ask { title:translated("Network Settings"),text:translated(x.text) }) }
+        "details" => {
+            let text = x.text.clone()
+            listing(mut text,"Recent log entries",x.more)
+            d.details.text = move text
+            d.details.logs = x.more.clone()
+            d.details.loading = false
+        }
+        "smart" => {
+            d.working = false
+            if x.text == "" { d.ask = .Some(Ask { title:translated("Failed To Get SMART Data"),text:"There was a problem fetching SMART data. Try running from the command line to get more information.\n\nsudo smartctl -a /dev/${if d.key.len() > 5 { d.key[5..d.key.len()].clone() } else { "" }}" }) }
+            else {
+                d.factsTitle = "Smart Data"
+                d.facts = x.text.clone()
+                d.sheet = .Facts
+            }
+        }
+        "eject" => {
+            d.working = false
+            d.force = true
+            if x.ejection.done { d.toast = translated(x.ejection.message) }
+            else if x.ejection.blockers.len() == 0 { d.ask = .Some(Ask { title:translated("Failed To Eject"),text:x.ejection.message.clone() }) }
+            else {
+                d.blockers = [r.clone() for r in d.s.processes if x.ejection.blockers.contains("${r.pid}")]
+                let id = if d.key.starts_with("disk-") { d.key[5..d.key.len()].clone() } else { "" }
+                let mounts = mountPoints(id,read("/proc/mounts"))
+                d.blockerFiles = [openFiles("${r.pid}",mounts) for r in d.blockers]
+                d.sheet = .Eject
+            }
+        }
+        _ => {}
+    }
+}
+
+priv fn usageKey(d:Desk,now:u64) -> str {
+    // Short ranges follow every entry. Reading weeks again and again would
+    // cost more than the few new entries are worth.
+    let fresh = if d.usage.range < 2 { "${d.revision}" } else if d.usage.range == 2 { "m${now/60}" } else { "f${now/300}" }
+    "${d.usage.metric} ${d.usage.range} $fresh ${pref(d,"log")}"
+}
+
+priv fn usageWork(mut d:Desk,jobs:std.sync.Channel<UsageJob>,done:std.sync.Channel<UsageResult>,mut dirty:bool) needs { Catalog,std.sys.Clock } {
+    let open = d.sheet is .Usage
+    if !open && d.usage.busy == "" && d.usage.exporting.len() == 0 { return }
+    let now = wallSeconds()
+    let key = usageKey(d,now)
+    if d.usage.busy != "" && done.try_recv() is .Ok(x) {
+        d.usage.busy = ""
+        dirty = true
+        if x.path != "" {
+            if x.exported is .Some(count) { d.toast = "Exported $count entries to ${x.path}" }
+            else { d.ask = .Some(Ask { title:translated("Export Failed"),text:"The file could not be written." }) }
+        } else if x.key == key {
+            d.usage.key = key.clone()
+            d.usage.report = x.report.clone()
+        }
+    }
+    if d.usage.busy != "" { return }
+    let job = UsageJob {}
+    if d.usage.exporting.len() > 0 { job = d.usage.exporting.remove(0) ?? UsageJob {} }
+    else if open && key != d.usage.key { job = UsageJob { key:key.clone(),dir:d.usageDir.clone(),metric:d.usage.metric,span:usageSpans()[d.usage.range],until:now } }
+    if job.dir == "" { return }
+    let name = if job.path == "" { job.key.clone() } else { "export" }
+    if jobs.try_send(move job) is .Ok(_) { d.usage.busy = name.clone() }
+}

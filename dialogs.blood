@@ -1,0 +1,576 @@
+namespace control
+
+// ---- preferences
+
+priv struct Choice {
+    key:str
+    title:str
+    text:str = ""
+    // Empty for a switch.
+    names:Vec<str> = []
+    initial:u64 = 0
+    // Or a number that changes in steps.
+    step:u64 = 0
+    low:u64 = 0
+    high:u64 = 0
+    group:str = ""
+}
+
+priv fn prefPages() -> Vec<str> { ["General","Performance","Apps & Services","Devices","Usage Log"] }
+
+priv fn prefChoices(page:u64) -> Vec<Choice> {
+    let sizes:Vec<str> = ["Bytes, base 1024 (MiB)","Bytes, base 1000 (MB)","Bits, base 1024 (Mibit)","Bits, base 1000 (Mbit)"]
+    let graphs:Vec<str> = ["None","Encode / Decode","Memory","Power","Clock speed","Temperature"]
+    match page {
+        0 => [
+            Choice { key:"interval",title:"Update Interval",text:"In seconds",initial:1000,step:500,low:500,high:10000 }
+            Choice { key:"mem",title:"Memory",names:sizes.clone(),group:"Units" }
+            Choice { key:"disk",title:"Drive",names:sizes.clone() }
+            Choice { key:"net",title:"Network",names:sizes.clone(),initial:3 }
+        ]
+        1 => [
+            Choice { key:"points",title:"Data Points",initial:60,step:10,low:10,high:600,group:"Graph Settings" }
+            Choice { key:"smooth",title:"Smooth Graphs",text:"Draw graphs as smooth line instead of jagged line" }
+            Choice { key:"sliding",title:"Sliding Graphs",text:"Animate graphs (may negatively impact performance)" }
+            Choice { key:"dynamic",title:"Scale Network Graphs Dynamically",text:"Set network graph to scale dynamically with actual usage or with channel max speed",initial:1 }
+            Choice { key:"cpuMode",title:"Utilization",names:["Overall","Logical CPUs","All threads","Stacked"],group:"CPU" }
+            Choice { key:"cpuBottom",title:"Bottom graph",names:["None","Temperature","Clock speed","Power draw"],initial:1 }
+            Choice { key:"kernel",title:"Show Kernel Times" }
+            Choice { key:"composition",title:"Show Memory Composition",initial:1,group:"Memory" }
+            Choice { key:"swap",title:"Show Swap Usage",initial:1 }
+            Choice { key:"middle",title:"Middle graph",names:graphs.clone(),initial:1,group:"GPU" }
+            Choice { key:"bottom",title:"Bottom graph",names:graphs.clone(),initial:2 }
+        ]
+        2 => [
+            Choice { key:"merge",title:"Merge Process Stats",text:"Parent and child process stats are shown individually or merged upwards" }
+            Choice { key:"normalized",title:"Scale CPU Usage to Core Count",text:"Show CPU usage scaled to the number of available cores" }
+            Choice { key:"remember",title:"Remember Sorting",text:"Persist sorting by column across app restarts" }
+            Choice { key:"order",title:"Remember Column Order",text:"Persist the order of the columns, across app restarts" }
+            Choice { key:"separators",title:"Show Column Separators",text:"Show a separator between each column" }
+            Choice { key:"muted",title:"Grey Out Zeroes",text:"Gray out values that equal zero" }
+        ]
+        3 => [
+            Choice { key:"CPU",title:"CPU",initial:1 }
+            Choice { key:"Memory",title:"Memory",initial:1 }
+            Choice { key:"Disk",title:"Drive",initial:1 }
+            Choice { key:"GPU",title:"GPU",initial:1 }
+            Choice { key:"NPU",title:"NPU",initial:1 }
+            Choice { key:"Battery",title:"Battery",initial:1 }
+            Choice { key:"Fan",title:"Fan",initial:1 }
+            Choice { key:"Network",title:"Show Network Information",text:"Show network information by default",initial:1,group:"Network" }
+            Choice { key:"Wired",title:"Wired",initial:1 }
+            Choice { key:"Wireless",title:"Wireless",initial:1 }
+            Choice { key:"VPN",title:"VPN",initial:1 }
+            Choice { key:"Virtual",title:"Virtual",text:"Docker, Multipass, Bridge",initial:1 }
+            Choice { key:"Other",title:"Other",text:"Bluetooth, InfiniBand, WWAN",initial:1 }
+        ]
+        _ => [
+            Choice { key:"log",title:"Record Resource Usage",text:"Keeps a history of what uses the processor, memory, drives, network and graphics while Mission Center is open. It stays on this computer.",group:"Recording" }
+            Choice { key:"logEvery",title:"Record Every",names:["10 seconds","30 seconds","1 minute","5 minutes"],initial:1 }
+            Choice { key:"logKeep",title:"Keep Records For",names:["1 day","7 days","30 days"],initial:1 }
+        ]
+    }
+}
+
+// The value of a preference, or what it is until someone changes it.
+priv fn pref(d:Desk,key:str) -> u64 {
+    let kept = d.prefs.lookup(key) ?? ""
+    if d.defaults.lookup(key) is .Some(c) {
+        let x = std.num.parse_u64(kept) ?? c.initial
+        if c.step > 0 { return std.num.clamp(x,std.num.min(c.low,100),c.high) }
+        return if x < std.num.max(c.names.len(),2) { x } else { c.initial }
+    }
+    std.num.parse_u64(kept) ?? 0
+}
+
+priv fn defaults() -> Map<str,Choice> {
+    let out:Map<str,Choice> = Map.new()
+    for page in 0..prefPages().len() { for c in prefChoices(page) { out.insert(c.key.clone(),c.clone()) } }
+    out
+}
+
+priv fn prefsDialog(d:Desk,mut v:ui.View<Msg>,k:Look) needs { Catalog } {
+    let pages = prefPages()
+    sheet(mut v,"prefs",translated("Preferences"),720.0,640.0,k,|mut v| {
+        choices(mut v,"pages",[translated(p) for p in pages],d.prefPage,k,|i| Msg.PrefPage(i))
+        let list = prefChoices(d.prefPage)
+        let i:u64 = 0
+        while i < list.len() {
+            let start = i
+            let end = i+1
+            while end < list.len() && list[end].group == "" { end += 1 }
+            if list[start].group != "" { heading(mut v,"h$start",translated(list[start].group),k) }
+            board(mut v,"g$start",k,|mut v| {
+                for n in start..end {
+                    let c = list[n]
+                    let now = pref(d,c.key)
+                    entry(mut v,c.key,n == start,translated(c.title),translated(c.text),k,|mut v| {
+                        if c.names.len() > 0 {
+                            v.row("pick",ui.Box { w:.Hug }) { mut v =>
+                                push(mut v,"b","down",translated(c.names[now]),false,.Raised,k,true,.Do("focus"))
+                                v.on_input_masked(ui.InputMask.of(.Down),|move e| .Send(Msg.Menu("pref ${c.key}",e.rect.x,e.rect.y+38.0)))
+                            }
+                        } else if c.step > 0 {
+                            push(mut v,"less","","−",false,.Raised,k,now > c.low,.Set(c.key.clone(),diff(now,c.step)))
+                            v.text_box("n",if c.key == "interval" { decimal(now,1000) } else { "$now" },.Fixed(52.0),.Fixed(20.0),v.style(ui.Style { font:type(13.0,2),color:.Some(k.text),text_align:.Some(.Center) }))
+                            push(mut v,"more","","+",false,.Raised,k,now < c.high,.Set(c.key.clone(),now+c.step))
+                        } else { toggle(mut v,"on",now == 1,k,.Set(c.key.clone(),1-std.num.min(now,1))) }
+                    })
+                }
+            })
+            i = end
+        }
+        if d.prefPage == 4 {
+            heading(mut v,"records",translated("Records"),k)
+            board(mut v,"files",k,|mut v| {
+                entry(mut v,"open",true,translated("Usage Log"),translated("Charts, the heaviest users and export to CSV or JSON"),k,|mut v| push(mut v,"b","",translated("Open"),false,.Raised,k,true,.Do("usage")))
+                entry(mut v,"delete",false,translated("Delete Records"),translated("Removes everything recorded so far"),k,|mut v| push(mut v,"b","",translated("Delete"),false,.Danger,k,true,.Do("ask-delete-log")))
+            })
+        }
+    },|mut _v| {})
+}
+
+// ---- smaller dialogs
+
+priv fn factsDialog(mut v:ui.View<Msg>,key:str,title:str,text:str,k:Look) needs { Catalog } {
+    sheet(mut v,key,translated(title),if text.contains("\n|") { 860.0 } else { 640.0 },620.0,k,|mut v| {
+        showFacts(mut v,"facts",text,true,k.accent,k)
+        v.row("bar",ui.Box { gap:8.0 }) { mut v => push(mut v,"copy","copy",translated("Copy All"),false,.Raised,k,true,.Do("copy-facts")) }
+    },|mut _v| {})
+}
+
+priv fn keysDialog(mut v:ui.View<Msg>,k:Look) needs { Catalog } {
+    let sections:Vec<Vec<str>> = [
+        ["General","Performance","Ctrl+1","Apps","Ctrl+2","Services","Ctrl+3","Usage Log","Ctrl+U","Preferences","Ctrl+,","System Information","Ctrl+A","Keyboard Shortcuts","Ctrl+?","Main Menu","F10","Pause Updates","Ctrl+P","Quit","Ctrl+Q"],
+        ["Performance","CPU","F1","Memory","F2","Drive","F3","Network","F4","GPU","F5","NPU","F6","Fan","F7","Battery","F8","Toggle Sidebar","F9","Summary","Ctrl+M","Copy","Ctrl+C"],
+        ["Apps & Services","Search","Ctrl+F","Details","Ctrl+I","Collapse All","Ctrl+L","Stop","Ctrl+E","Force Stop","Ctrl+X","Start Service","Ctrl+S","Restart Service","Ctrl+R"]
+    ]
+    sheet(mut v,"keys",translated("Keyboard Shortcuts"),520.0,620.0,k,|mut v| {
+        for part in sections {
+            heading(mut v,"h${part[0]}",translated(part[0]),k)
+            board(mut v,part[0],k,|mut v| {
+                for i in 0..part.len()/2 { entry(mut v,"e$i",i == 0,translated(part[i*2+1]),"",k,|mut v| {
+                    for key in part[i*2+2].split("+") {
+                        v.row("k$key",ui.Box { w:.Hug,style:v.style(ui.Style { radius:6.0,pad:ui.Insets.xy(8.0,3.0),bg:.Some(ui.Color.over_srgb(k.card,k.text,0.12)) }) }) { mut v => say(mut v,"t",key,11.0,2,k.text) }
+                    }
+                }) }
+            })
+        }
+    },|mut _v| {})
+}
+
+priv fn version() -> str { "0.0.2" }
+
+priv fn aboutDialog(mut v:ui.View<Msg>,k:Look) needs { Catalog } {
+    sheet(mut v,"about",translated("About"),420.0,470.0,k,|mut v| {
+        v.col("a",ui.Box { align:.Center,gap:10.0 }) { mut v =>
+            icon(mut v,"logo","logo",96.0,k)
+            say(mut v,"name","Mission Center",24.0,3,k.text)
+            say(mut v,"by","Based on Mission Center by the Mission Center Developers",12.0,0,k.dim)
+            say(mut v,"version",version(),13.0,2,k.accent)
+            v.text_box("text","Monitor system resources, processes and services. An independent port written in Blood.",.Fixed(340.0),.Hug,v.style(ui.Style { font:type(13.0,0),color:.Some(k.text),text_align:.Some(.Center) }))
+            push(mut v,"site","external","missioncenter.io",false,.Raised,k,true,.Do("website"))
+            v.text_box("license","GNU General Public License, version 3 or later. This program comes with absolutely no warranty.",.Fixed(340.0),.Hug,v.style(ui.Style { font:type(11.0,0),color:.Some(k.dim),text_align:.Some(.Center) }))
+        }
+    },|mut _v| {})
+}
+
+// A question over whatever is open.
+priv struct Ask {
+    title:str = ""
+    text:str = ""
+    yes:str = ""
+    act:str = ""
+}
+
+priv fn askDialog(a:Ask,mut v:ui.View<Msg>,k:Look) needs { Catalog } {
+    let size = v.vp()
+    v.stack("ask",ui.Box { h:.Fill,style:v.style(ui.Style { overlay:true,bg:.Some(ui.Color.from_rgb(0u32,0.45)),fade_enter:true,fade_exit:true }) }) { mut v =>
+        v.key(ui.KeyIn.Escape,ui.Mods {},.Do("escape"))
+        v.key(ui.KeyIn.Enter,ui.Mods {},.Do(if a.yes == "" { "no" } else { "yes" }))
+        v.rect("beside",ui.Box { h:.Fill })
+        v.col("center",ui.Box { h:.Fill,align:.Center,justify:.Center }) { mut v =>
+            v.col("panel",ui.Box { w:.Fixed(std.num.min(400.0,size.w-24.0)),gap:12.0,pad:ui.Insets.all(24.0),align:.Center,style:v.style(ui.Style { overlay:true,radius:15.0,bg:.Some(k.card),border_w:1.0,border:.Some(k.line),fade_enter:true,enter_dy:10.0,shadow_blur:24.0,shadow_dy:8.0,shadow_alpha:0.35 }) }) { mut v =>
+                v.text_box("t",a.title,.Fill,.Hug,v.style(ui.Style { font:type(18.0,3),color:.Some(k.text),text_align:.Some(.Center) }))
+                v.text_box("b",a.text,.Fill,.Hug,v.style(ui.Style { font:type(13.0,0),color:.Some(k.text),text_align:.Some(.Center) }))
+                v.row("answers",ui.Box { w:.Hug,gap:10.0 }) { mut v =>
+                    push(mut v,"no","",translated(if a.yes == "" { "Close" } else { "Cancel" }),false,.Raised,k,true,.Do("no"))
+                    if a.yes != "" { push(mut v,"yes","",a.yes,false,.Danger,k,true,.Do("yes")) }
+                }
+            }
+        }
+    }
+}
+
+// ---- details of a process or service
+
+priv struct Details {
+    key:str = ""
+    service:bool = false
+    name:str = ""
+    unit:bool = false
+    text:str = ""
+    logs:str = ""
+    loading:bool = false
+}
+
+priv fn detailsDialog(d:Desk,mut v:ui.View<Msg>,k:Look) needs { Catalog } {
+    let x = d.details
+    let t = if x.service { d.services } else { d.tasks }
+    let found:Option<Row> = .None
+    for r in t.items { if rowKey(r) == x.key { found = .Some(r.clone()) } }
+    sheet(mut v,"details",translated(if x.unit { "Service Details" } else { "Process Details" }),660.0,640.0,k,|mut v| {
+        prose(mut v,"name",x.name,22.0,k.text)
+        if x.unit { v.row("tools",ui.Box { w:.Hug,gap:6.0 }) { mut v =>
+            for verb in inspectorVerbs() { if t.systemd || (verb != "Enable" && verb != "Disable") { push(mut v,verb,"",translated(verb),false,.Raised,k,found is .Some(_),.Do("verb $verb")) } }
+        } }
+        if found is .Some(r) { showFacts(mut v,"usage",usageFacts(r,d.s.options),true,k.accent,k) } else { showFacts(mut v,"usage","*State\tNo longer running",true,k.accent,k) }
+        if x.loading { say(mut v,"loading",translated("Loading"),13.0,0,k.dim) } else { showFacts(mut v,"body",x.text,true,k.accent,k) }
+        v.row("bar",ui.Box { w:.Hug,gap:6.0 }) { mut v =>
+            push(mut v,"refresh","refresh",translated("Refresh"),false,.Raised,k,found is .Some(_) && !x.loading,.Do("details-refresh"))
+            push(mut v,"copy","copy",translated("Copy"),false,.Raised,k,!x.loading,.Do("copy-details"))
+            if x.logs != "" { push(mut v,"logs","copy",translated("Copy Logs"),false,.Raised,k,true,.Do("copy-logs")) }
+        }
+    },|mut _v| {})
+}
+
+// ---- ejecting a drive
+
+priv fn ejectDialog(d:Desk,mut v:ui.View<Msg>,k:Look) needs { Catalog } {
+    sheet(mut v,"ejecting",translated("Failed To Eject"),560.0,460.0,k,|mut v| {
+        prose(mut v,"why",translated("These programs are using the drive. Ending them may lose unsaved work."),13.0,k.text)
+        board(mut v,"list",k,|mut v| {
+            for i in 0..d.blockers.len() {
+                let r = d.blockers[i]
+                entry(mut v,"b$i",i == 0,"${r.name}  ·  ${r.pid}",d.blockerFiles.get_cloned(i) ?? "",k,|mut v| push(mut v,"kill","",translated("Kill"),false,.Danger,k,!d.working,.Do("eject-kill $i")))
+            }
+        })
+        v.row("bar",ui.Box { w:.Hug,gap:6.0 }) { mut v =>
+            push(mut v,"retry","",translated("Retry"),false,.Raised,k,!d.working,.Do("eject"))
+            push(mut v,"all","",translated("Kill All"),false,.Danger,k,!d.working && d.blockers.len() > 0,.Do("eject-kill-all"))
+        }
+    },|mut _v| {})
+}
+
+// ---- additional setup
+
+priv struct Setup {
+    helper:str = ""
+    script:str = ""
+    source:str = ""
+    states:Vec<str> = []
+    running:bool = false
+    reverting:bool = false
+    notice:str = ""
+    tone:str = ""
+}
+
+priv struct SetupReply {
+    code:i32 = -1
+    errors:str = ""
+    missing:bool = false
+}
+
+priv fn findSetup(base:str) -> Setup needs { std.sys.Fs } {
+    let out = Setup {}
+    for root in ["/usr/libexec","/usr/local/libexec"] {
+        let path = "$root/blood-control/${setupName()}"
+        if std.sys.Fs.exists(path) ?? false { out.helper = path.clone() }
+    }
+    out.source = out.helper.clone()
+    if out.source == "" {
+        out.source = "$base/../libexec/blood-control/${setupName()}"
+        if !(std.sys.Fs.exists(out.source) ?? false) { out.source = "$base/vendor/magpie/${setupName()}" }
+    }
+    out.script = read(out.source)
+    if !out.script.starts_with("#!/bin/sh") {
+        out.script = ""
+        out.notice = "The setup script is missing from this installation."
+    }
+    out
+}
+
+// Runs the script beside the window. Closing the window withdraws a prompt
+// that nobody answered. A script that already runs as root is out of reach
+// and finishes by itself.
+priv fn setupWorker(jobs:std.sync.Channel<Vec<str>>,done:std.sync.Channel<SetupReply>,stop:std.sync.Channel<bool>) needs { std.sys.Process } {
+    while true {
+        let args = jobs.recv() catch { std.sync.ChannelClosed { .. } => { return } }
+        if done.send(runSetup(args,stop)) is .Err(_) { return }
+    }
+}
+
+priv fn runSetup(args:Vec<str>,stop:std.sync.Channel<bool>) -> SetupReply needs { std.sys.Process } {
+    let cmd = std.sys.command(args[0])
+    cmd.args = args.slice(1,args.len())
+    let options = std.sys.SpawnOptions { stdin:.Null,stdout:.Null,stderr:.Capture,own_group:true,reset_sigpipe:true }
+    let child = std.sys.spawn_io(cmd,options) catch { std.sys.IoError { .. } => { return SetupReply { missing:true } } }
+    let errors = ""
+    while true {
+        if stop.try_recv() is .Err(.Closed) {
+            std.sys.IoChild.abort(move child)
+            return SetupReply {}
+        }
+        let buf = std.bytes.Bytes.new()
+        let ended = try { std.sys.IoChild.read_stderr_within(mut child,mut buf,200000000)? == 0 } catch { std.sys.IoError { kind,.. } => !(kind is .TimedOut) }
+        if errors.len() < 16384 { errors.push(std.text.from_utf8_lossy(buf.view_of())) }
+        if ended { break }
+    }
+    try {
+        match std.sys.IoChild.wait(move child)? { .Code { code } => SetupReply { code:code.to_i32(),errors:errors.trim() }, _ => SetupReply { errors:errors.trim() } }
+    } catch { std.sys.IoError { .. } => SetupReply { errors:errors.trim() } }
+}
+
+// Says how it went. True when the script may have changed something.
+priv fn finishSetup(mut u:Setup,r:SetupReply) -> (bool,str) needs { Catalog } {
+    u.running = false
+    if r.missing {
+        u.tone = "error"
+        u.notice = translated("pkexec was not found. Install polkit, or copy the command from the menu and run it in a terminal.")
+        return (false,"Setup Script Failed")
+    }
+    match setupResult(r.code) {
+        .Done => {
+            u.tone = if u.reverting { "" } else { "success" }
+            u.notice = translated(if u.reverting { "Restart your computer at your earliest convenience to fully revert the changes." } else { "Setup finished. New readings appear within a few seconds." })
+            (true,if u.reverting { "Additional Setup Reverted" } else { "Setup finished" })
+        }
+        .Partly => {
+            u.tone = "warning"
+            u.notice = "${translated("Setup Finished With Warnings")}\n${r.errors}"
+            (true,"Setup Finished With Warnings")
+        }
+        .Dismissed => {
+            u.tone = ""
+            u.notice = translated("The password prompt was closed. Nothing was changed.")
+            (false,"Setup canceled")
+        }
+        .Refused => {
+            u.tone = "error"
+            u.notice = "${translated("The setup was not authorized. If no password prompt appeared, copy the command from the menu and run it in a terminal.")}\n${r.errors}"
+            (false,"Setup Script Failed")
+        }
+        .Failed => {
+            let brief = if u.reverting { "Revert Setup Script Failed" } else { "Setup Script Failed" }
+            u.tone = "error"
+            u.notice = "${translated(brief)}\n${r.errors}"
+            (true,brief)
+        }
+    }
+}
+
+priv fn setupDialog(d:Desk,mut v:ui.View<Msg>,k:Look) needs { Catalog } {
+    let u = d.setup
+    let ready = u.script != ""
+    sheet(mut v,"setup",translated("Additional Setup"),600.0,600.0,k,|mut v| {
+        prose(mut v,"head",translated("Enabling Additional Values"),19.0,k.text)
+        prose(mut v,"intro",translated("Some readings need permissions or drivers that are not set up by default. Your desktop asks for your password before anything changes."),13.0,k.text)
+        let list = [["CPU temperature","Loads the sensor driver of the processor."],["CPU power draw","Makes the energy counters readable by all users. Programs can abuse them as a side channel to infer sensitive data (CVE-2020-8695 and CVE-2020-12912)."],["Per-process network usage","Grants NetHogs network capture and process inspection privileges."],["Fans","Runs sensor detection and loads the drivers it finds."]]
+        board(mut v,"list",k,|mut v| {
+            for i in 0..list.len() {
+                let state = u.states.get_cloned(i) ?? ""
+                entry(mut v,"s$i",i == 0,translated(list[i][0]),translated(list[i][1]),k,|mut v| say(mut v,"state",translated(state),12.0,0,if state == "Available" { k.good } else { k.dim }))
+            }
+        })
+        if u.notice != "" {
+            let ink = match u.tone { "error" => k.danger, "warning" => k.warn, "success" => k.good, _ => k.text }
+            v.col("notice",ui.Box { pad:ui.Insets.all(12.0),style:v.style(ui.Style { radius:12.0,bg:.Some(k.card),border_w:1.0,border:.Some(k.line) }) }) { mut v => prose(mut v,"t",u.notice,13.0,ink) }
+        }
+    },|mut v| {
+        v.row("bar",ui.Box { gap:8.0,align:.Center,pad:ui.Insets { left:18.0,top:10.0,right:18.0,bottom:14.0,specified:true } }) { mut v =>
+            push(mut v,"wiki","external",translated("Open Wiki"),false,.Raised,k,true,.Do("wiki"))
+            v.space()
+            if u.running { ui.kit.spinner(mut v,"busy",18.0,k.accent) }
+            push(mut v,"close","",translated("Close"),false,.Raised,k,true,.Do("close"))
+            push(mut v,"run","lock",translated("Run Additional Setup"),false,.Primary,k,ready && !u.running,.Do("setup-run"))
+            v.row("more",ui.Box { w:.Hug }) { mut v =>
+                push(mut v,"b","down","",false,.Primary,k,ready,.Do("focus"))
+                v.on_input_masked(ui.InputMask.of(.Down),|move e| .Send(Msg.Menu("setup",e.rect.x-200.0,e.rect.y-140.0)))
+            }
+        }
+    })
+}
+
+// ---- usage log
+
+priv struct UsageView {
+    metric:u64 = 0
+    range:u64 = 0
+    // What the shown report answers, and what is being asked.
+    key:str = ""
+    busy:str = ""
+    chosen:str = ""
+    report:Report = Report {}
+    exporting:Vec<UsageJob> = []
+}
+
+priv fn usageDialog(d:Desk,mut v:ui.View<Msg>,k:Look) needs { Catalog,std.sys.Fs } {
+    let u = d.usage
+    let r = u.report
+    let any = r.seconds > 0
+    let on = pref(d,"log") == 1
+    let o = d.s.options
+    let span = diff(r.until,r.from)
+    let memory:u64 = 0
+    for m in d.s.meters { if m.key == "ram" { for part in m.composition { memory += part } } }
+    memory = std.num.max(memory,1)
+    let metric = r.metric
+    let wide_ = std.num.min(820.0,v.vp().w-24.0)-36.0
+    sheet(mut v,"usage",translated("Usage Log"),820.0,680.0,k,|mut v| {
+        v.col("pick",ui.Box { gap:8.0,align:.Center }) { mut v =>
+            choices(mut v,"metric",[translated(m) for m in usageMetrics()],u.metric,k,|i| Msg.Usage(0,i))
+            choices(mut v,"range",[translated(x) for x in ["1 hour","6 hours","24 hours","7 days","30 days"]],u.range,k,|i| Msg.Usage(1,i))
+        }
+        if !any {
+            v.col("empty",ui.Box { h:.Fixed(320.0),align:.Center,justify:.Center,gap:12.0 }) { mut v =>
+                icon(mut v,"i","speed",64.0,k)
+                say(mut v,"t",translated(if u.key == "" { "Loading" } else if on { "Nothing recorded yet" } else { "Recording is off" }),20.0,3,k.text)
+                v.text_box("b",translated(if u.key == "" { "" } else if on { "The first entry appears after one interval." } else { "Record what uses the processor, memory, drives, network and graphics to look into it later. The log stays on this computer." }),.Fixed(420.0),.Hug,v.style(ui.Style { font:type(13.0,0),color:.Some(k.dim),text_align:.Some(.Center) }))
+                if !on && u.key != "" { push(mut v,"start","",translated("Start Recording"),false,.Primary,k,true,.Set("log",1)) }
+            }
+            return
+        }
+        // Results of the previous choice stay readable but step back.
+        let current = metric == u.metric && span == usageSpans()[u.range]
+        v.col("content",ui.Box { gap:14.0,style:v.style(ui.Style { opacity:if current { 1.0 } else { 0.4 },animate:true }) }) { mut v =>
+            let limit = usageLimit(r,metric,memory)
+            let text = "*Average\t${usageValue(r.average,metric,o)}\n*Highest\t${usageValue(r.peak,metric,o)}\n*Recorded\t${if r.seconds < 60 { "${r.seconds} s" } else { duration(r.seconds) }}"
+            let sum = usageAmount(r.total,metric,o)
+            if sum != "" { text.push("\n*Total\t$sum") }
+            showFacts(mut v,"sum",text,true,k.accent,k)
+            let m = Meter { key:"usage",title:"",model:"",color:usageColors()[metric].clone(),label:"",subtitle:"",stats:"",graph:r.trace.clone(),limit:limit }
+            m.options.points = usageBuckets()
+            let name = translated(usageMetrics()[metric])
+            for h in r.heavy {
+                if "${h.who.kind}:${h.who.id}" != u.chosen { continue }
+                m.second = h.trace.clone()
+                m.extra = "one"
+                name.push("    - - ${h.who.name}")
+            }
+            v.col("chart",ui.Box { gap:4.0 }) { mut v =>
+                v.row("top",ui.Box { gap:12.0 }) { mut v =>
+                    wide(mut v,"l",name,11.0,0,k.dim)
+                    say(mut v,"r",usageValue(limit,metric,o),11.0,0,k.dim)
+                }
+                graph(mut v,"g",wide_,180.0,m,m.graph,m.second,false,0)
+                v.row("low",ui.Box { gap:12.0 }) { mut v =>
+                    wide(mut v,"l",whenName(r.from,span),11.0,0,k.dim)
+                    say(mut v,"r",whenName(r.until,span),11.0,0,k.dim)
+                }
+            }
+            heading(mut v,"hh",translated("Heaviest users"),k)
+            say(mut v,"hint",translated("Select one to see its share in the chart."),12.0,0,k.dim)
+            board(mut v,"heavy",k,|mut v| {
+                for i in 0..r.heavy.len() {
+                    let h = r.heavy[i]
+                    let id = "${h.who.kind}:${h.who.id}"
+                    let line = "Average ${usageValue(h.average,metric,o)}  ·  Highest ${usageValue(h.peak,metric,o)} at ${whenName(h.peakTime,span)}"
+                    let total = usageAmount(h.total,metric,o)
+                    if total != "" { line.push("  ·  $total in total") }
+                    v.col("u$i",ui.Box { style:v.style(ui.Style { bg:if id == u.chosen { .Some(ui.Color.over_srgb(k.card,k.accent,0.3)) } else { .None },hover_bg:.Some(ui.Color.over_srgb(k.card,k.text,0.07)) }) }) { mut v =>
+                        v.on_click(.UsageWho(id.clone()))
+                        entry(mut v,"e",i == 0,h.who.name,line,k,|mut v| progress(mut v,"b",h.share.to_f32()/1000.0,120.0,k))
+                    }
+                }
+            })
+            if r.spikes.len() > 0 {
+                heading(mut v,"sh",translated("Busiest moments"),k)
+                board(mut v,"spikes",k,|mut v| {
+                    for i in 0..r.spikes.len() {
+                        let s = r.spikes[i]
+                        entry(mut v,"s$i",i == 0,"${whenName(s.time,span)}   ${usageValue(s.value,metric,o)}",if s.culprit == "" { "" } else { "${s.culprit}  ·  ${usageValue(s.share,metric,o)}" },k,|mut v| progress(mut v,"b",s.value.to_f32()/std.num.max(limit,1).to_f32(),120.0,k))
+                    }
+                })
+            }
+            prose(mut v,"state",if !on { "Recording is off. Turn it on in Preferences, Usage Log." } else if !d.recording { "Another window may already be recording. This one only shows the log." } else { "Recording every ${usageEvery(d)} seconds while Mission Center is open." },12.0,k.dim)
+        }
+    },|mut v| {
+        v.row("bar",ui.Box { gap:8.0,align:.Center,pad:ui.Insets { left:18.0,top:10.0,right:18.0,bottom:14.0,specified:true } }) { mut v =>
+            wide(mut v,"where",translated("Exports are saved in your Downloads folder."),11.5,0,k.dim)
+            push(mut v,"csv","save","CSV",false,.Raised,k,any,.Do("export csv"))
+            push(mut v,"json","save","JSON",false,.Raised,k,any,.Do("export json"))
+        }
+    })
+}
+
+priv fn usageEvery(d:Desk) -> u64 {
+    let steps:Vec<u64> = [10,30,60,300]
+    steps.get_cloned(pref(d,"logEvery")) ?? 30
+}
+
+priv fn usageKeep(d:Desk) -> u64 {
+    let days:Vec<u64> = [1,7,30]
+    days.get_cloned(pref(d,"logKeep")) ?? 7
+}
+
+// ---- the recorder, which alone holds the lock of the log
+
+priv struct Note {
+    load:Load = Load {}
+    who:Vec<Consumer> = []
+    now:u64 = 0
+    elapsed:u64 = 0
+    every:u64 = 30
+    keep:u64 = 7
+    on:bool = false
+    wipe:bool = false
+}
+
+priv struct NoteReply {
+    locked:bool = false
+    // Counts written intervals and deletions, so the view knows when to reload.
+    revision:u64 = 0
+    warning:str = ""
+}
+
+priv fn recorder(dir:str,notes:std.sync.Channel<Note>,replies:std.sync.Channel<NoteReply>) needs { std.sys.Fs } {
+    let revision:u64 = 0
+    while true {
+        let first = notes.recv() catch { std.sync.ChannelClosed { .. } => { return } }
+        if first.wipe {
+            deleteUsage(dir)
+            revision += 1
+        }
+        if !first.on {
+            let _ = replies.try_send(NoteReply { revision:revision })
+            continue
+        }
+        if move lockUsage(dir) is .Some(lock) {
+            defer std.sys.Fs.close_quiet(move lock)
+            revision = recording(dir,first,revision,notes,replies)
+        } else { let _ = replies.try_send(NoteReply { revision:revision,warning:"Usage is not recorded here. Another window may already be recording." }) }
+    }
+}
+
+// Collects samples until recording is turned off or the window closes.
+priv fn recording(dir:str,first:Note,revision:u64,notes:std.sync.Channel<Note>,replies:std.sync.Channel<NoteReply>) -> u64 needs { std.sys.Fs } {
+    let sum = Tally {}
+    let n = first.clone()
+    let written = revision
+    let pruned:u64 = 0
+    while true {
+        let warning = ""
+        if n.wipe {
+            deleteUsage(dir)
+            sum = Tally {}
+            written += 1
+        }
+        // After suspend or a clock change the samples no longer form one interval.
+        let broken = sum.millis > 0 && (n.now < sum.last || n.now-sum.last > n.elapsed/1000+15)
+        if broken && appendRecords(dir,settle(std.mem.replace(mut sum,Tally {}))) { written += 1 }
+        if !n.on { break }
+        tally(mut sum,n.load,n.who,n.now,n.elapsed)
+        if sum.millis >= n.every*1000 {
+            if appendRecords(dir,settle(std.mem.replace(mut sum,Tally {}))) { written += 1 } else { warning = "The usage log could not be written." }
+            if diff(n.now,pruned) > 3600 {
+                pruned = n.now
+                pruneUsage(dir,n.now,n.keep)
+            }
+        }
+        let _ = replies.try_send(NoteReply { locked:true,revision:written,warning:warning.clone() })
+        n = notes.recv() catch { std.sync.ChannelClosed { .. } => { break } }
+    }
+    if sum.millis > 0 && appendRecords(dir,settle(sum)) { written += 1 }
+    let _ = replies.try_send(NoteReply { revision:written })
+    written
+}

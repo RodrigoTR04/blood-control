@@ -6,8 +6,8 @@ namespace control
 // thread reads it before the sampling worker starts and closes it after the
 // worker ended. In between it belongs to the worker.
 priv shareable extern service Nv {
-    fn alloc(n:u64) -> u64 = "g_malloc0"
-    fn free(p:u64) = "g_free"
+    fn alloc(count:u64,size:u64) -> u64 = "calloc"
+    fn free(p:u64) = "free"
     fn amd() = "init_extract_gpuinfo_amdgpu"
     fn intel() = "init_extract_gpuinfo_intel"
     fn nvidia() = "init_extract_gpuinfo_nvidia"
@@ -38,7 +38,7 @@ priv fn nvOpen() -> u64 needs { Nv,std.Unsafe } {
     Nv.msm()
     Nv.panfrost()
     Nv.panthor()
-    let head = Nv.alloc(16)
+    let head = Nv.alloc(1,16)
     let list = std.ffi.MutPtr.from_raw<u64>(head)
     list.write(head)
     list.write_at(1,head)

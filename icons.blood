@@ -1,0 +1,230 @@
+namespace control
+
+// Pictures are drawn once at twice their size and kept on the graphics card.
+priv struct Picture {
+    name:str = ""
+    width:u64 = 0
+    height:u64 = 0
+    pixels:Vec<u8> = []
+}
+
+// Simple shapes on a 16 by 16 grid.
+priv fn shape(name:str) -> str {
+    match name {
+        "menu" => "M2 3h12v2H2zM2 7h12v2H2zM2 11h12v2H2z"
+        "pause" => "M4 3h3v10H4zM9 3h3v10H9z"
+        "play" => "M4 2.5v11l9-5.5z"
+        "stop" => "M3.5 3.5h9v9h-9z"
+        "search" => "M6.5 1a5.5 5.5 0 1 0 3.4 9.8l3.6 3.6 1.4-1.4-3.6-3.6A5.5 5.5 0 0 0 6.5 1zm0 2a3.5 3.5 0 1 1 0 7 3.5 3.5 0 0 1 0-7z"
+        "refresh" => "M8 2a6 6 0 1 0 5.7 7.9l-1.9-.6A4 4 0 1 1 10.7 5L9 6.7h5V1.8l-1.8 1.8A6 6 0 0 0 8 2z"
+        "copy" => "M2 1h8v2H4v8H2zM6 5h8v10H6zm2 2v6h4V7z"
+        "eject" => "M8 2l6 7H2zM2 11h12v2.5H2z"
+        "down" => "M3 5.5l1.4-1.4L8 7.7l3.6-3.6L13 5.5l-5 5z"
+        "right" => "M5.5 3l-1.4 1.4L7.7 8l-3.6 3.6L5.5 13l5-5z"
+        "up" => "M3 9.5l1.4 1.4L8 7.3l3.6 3.6L13 9.5l-5-5z"
+        "check" => "M2 8.5l1.5-1.5L6.5 10 12.5 3.5 14 5l-7.5 8z"
+        "close" => "M3 4.4L4.4 3 8 6.6 11.6 3 13 4.4 9.4 8l3.6 3.6-1.4 1.4L8 9.4 4.4 13 3 11.6 6.6 8z"
+        "grid" => "M2 2h5v5H2zM9 2h5v5H9zM2 9h5v5H2zM9 9h5v5H9z"
+        "restore" => "M9 2h5v5l-1.8-1.8L9.4 8 8 6.6l2.8-2.8zM7 14H2V9l1.8 1.8L6.6 8 8 9.4l-2.8 2.8z"
+        "filter" => "M2 3h12l-4.5 5.5V14l-3-2V8.5z"
+        "save" => "M7 1h2v7l2.5-2.5L13 7l-5 5-5-5 1.5-1.5L7 8zM2 13h12v2H2z"
+        "gears" => "M7 1h2l.4 2 1.4.6 1.7-1.1 1.4 1.4-1.1 1.7.6 1.4 2 .4v2l-2 .4-.6 1.4 1.1 1.7-1.4 1.4-1.7-1.1-1.4.6-.4 2H7l-.4-2-1.4-.6-1.7 1.1-1.4-1.4 1.1-1.7L2.6 9.4l-2-.4V7l2-.4.6-1.4-1.1-1.7 1.4-1.4 1.7 1.1L6.600 3zM8 5.500a2.500 2.500 0 1 0 0 5 2.500 2.500 0 0 0 0-5z"
+        "program" => "M2 2h12v12H2zm2 4v6h8V6z"
+        _ => ""
+    }
+}
+
+// Our name for a picture and its file. Those in colour keep their colours.
+priv fn pictureFiles() -> Vec<Vec<str>> {
+    [
+        ["background","mc-app-background-symbolic"],["reset","mc-arrow-circular-top-right-symbolic"],["kill","mc-cross-small-circle-filled-symbolic"],
+        ["details","mc-details-symbolic"],["edit","mc-edit-symbolic"],["external","mc-external-link-symbolic"],["view","mc-general-properties-symbolic"],
+        ["info","mc-info-outline-symbolic"],["collapse","mc-list-collapse-symbolic"],["hide-all","mc-list-disable-all-symbolic"],["drag","mc-list-drag-handle-symbolic"],
+        ["show-all","mc-list-enable-all-symbolic"],["expand","mc-list-expand-symbolic"],["apps","mc-overlapping-windows-symbolic"],["lock","mc-padlock-symbolic"],
+        ["sidebar","mc-sidebar-toggle-left-symbolic"],["speed","mc-speedometer-symbolic"],
+        ["state0","mc-service-running"],["state1","mc-service-failed"],["state2","mc-service-stopped"],["state3","mc-service-disabled"]
+    ]
+}
+
+priv fn shapes() -> Vec<str> { ["menu","pause","play","stop","search","refresh","copy","eject","down","right","up","check","close","grid","restore","filter","save","gears","program"] }
+
+priv fn drawn(name:str,data:[u8],size:u64) -> Picture {
+    try {
+        let s = svg.render(data,size,size)?
+        Picture { name:name.clone(),width:s.width,height:s.height,pixels:s.pixels.clone() }
+    } catch { svg.Error.CanvasTooLarge { .. } | svg.Error.InvalidDimension | svg.Error.LimitExceeded => Picture {} }
+}
+
+// Symbolic pictures only say where there is ink. The theme says which.
+priv fn inked(mut p:Picture,red:u8,green:u8,blue:u8) {
+    let i:u64 = 0
+    while i+3 < p.pixels.len() {
+        p.pixels[i] = red
+        p.pixels[i+1] = green
+        p.pixels[i+2] = blue
+        i += 4
+    }
+}
+
+priv fn mirrored(p:Picture) -> Picture {
+    let out = p.clone()
+    for y in 0..p.height { for x in 0..p.width { for c in 0..4u64 { out.pixels[(y*p.width+x)*4+c] = p.pixels[(y*p.width+p.width-1-x)*4+c] } } }
+    out
+}
+
+priv fn iconDir(base:str) -> str needs { std.sys.Fs } {
+    if std.sys.Fs.exists("$base/icons/hicolor") ?? false { "$base/icons" } else { "$base/../share/icons" }
+}
+
+priv fn pictures(base:str,dark:bool) -> Vec<Picture> needs { std.sys.Fs } {
+    let dir = "${iconDir(base)}/hicolor/scalable"
+    let tone:u8 = if dark { 255 } else { 46 }
+    let out:Vec<Picture> = []
+    for name in shapes() {
+        let p = drawn(name,std.bytes.of_str("<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 16 16\"><path fill-rule=\"evenodd\" d=\"${shape(name)}\"/></svg>").view_of(),32)
+        inked(mut p,tone,tone,tone)
+        out.push(move p)
+    }
+    for pair in pictureFiles() {
+        let p = drawn(pair[0],(std.sys.Fs.read("$dir/actions/${pair[1]}.svg") ?? []).view_of(),32)
+        if !pair[0].starts_with("state") { inked(mut p,tone,tone,tone) }
+        if pair[0] == "sidebar" {
+            let other = mirrored(p)
+            other.name = "facts"
+            out.push(move other)
+        }
+        out.push(move p)
+    }
+    out.push(drawn("logo",(std.sys.Fs.read("$dir/apps/io.missioncenter.Blood.svg") ?? []).view_of(),192))
+    out
+}
+
+test "every shape can be drawn" {
+    for name in shapes() {
+        let p = drawn(name,std.bytes.of_str("<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 16 16\"><path d=\"${shape(name)}\"/></svg>").view_of(),16)
+        let ink:u64 = 0
+        for i in 0..p.pixels.len()/4 { ink += p.pixels[i*4+3].to_u64() }
+        assert p.width == 16 && ink > 3000
+    }
+}
+
+// ---- icons of applications, from the icon theme of the desktop
+
+priv fn desktopIcon(id:str,dirs:Vec<str>) -> str needs { std.sys.Fs } {
+    for dir in dirs {
+        let text = read("$dir/applications/$id.desktop")
+        if text == "" { continue }
+        for line in text.lines() { if line.starts_with("Icon=") { return line[5..line.len()].clone().trim() } }
+        return ""
+    }
+    ""
+}
+
+priv fn iconTheme(home:str) -> str needs { std.sys.Fs } {
+    let section = ""
+    for line in read("$home/.config/kdeglobals").lines() {
+        if line.starts_with("[") { section = line.clone() }
+        if section == "[Icons]" && line.starts_with("Theme=") { return line[6..line.len()].clone().trim() }
+    }
+    for version in ["4.0","3.0"] {
+        for line in read("$home/.config/gtk-$version/settings.ini").lines() {
+            if line.starts_with("gtk-icon-theme-name=") { return line[20..line.len()].clone().trim() }
+        }
+    }
+    "Adwaita"
+}
+
+priv fn themeChain(name:str,roots:Vec<str>) -> Vec<str> needs { std.sys.Fs } {
+    let out:Vec<str> = []
+    let next:Vec<str> = [name.clone()]
+    let at:u64 = 0
+    while at < next.len() && out.len() < 12 {
+        let theme = next[at].clone()
+        at += 1
+        if theme == "" || theme == "hicolor" || out.contains(theme) { continue }
+        out.push(theme.clone())
+        for root in roots {
+            let index = read("$root/$theme/index.theme")
+            if index == "" { continue }
+            for line in index.lines() { if line.starts_with("Inherits=") { for p in line[9..line.len()].clone().split(",") { next.push(p.trim()) } } }
+            break
+        }
+    }
+    out.push("hicolor")
+    out
+}
+
+// Our SVG renderer leaves out some effects. Files using them look better as
+// a ready made picture, if there is one.
+priv fn plainDrawing(text:str) -> bool { !text.contains("<radialGradient") && !text.contains("<image") && !text.contains("<filter") && !text.contains("<mask") && !text.contains("<style") }
+
+priv fn iconFile(name:str,roots:Vec<str>,chain:Vec<str>) -> str needs { std.sys.Fs } {
+    if name.starts_with("/") { return name.clone() }
+    let spare = ""
+    for theme in chain {
+        for root in roots {
+            if !(std.sys.Fs.exists("$root/$theme") ?? false) { continue }
+            for place in ["apps/48","apps/64","48x48/apps","64x64/apps","128x128/apps","scalable/apps","256x256/apps","512x512/apps","apps/scalable","apps/32","32x32/apps","22x22/apps"] {
+                for kind in ["png","svg"] {
+                    let path = "$root/$theme/$place/$name.$kind"
+                    if !(std.sys.Fs.exists(path) ?? false) { continue }
+                    if kind == "png" || plainDrawing(read(path)) { return path }
+                    if spare == "" { spare = path.clone() }
+                }
+            }
+        }
+    }
+    for kind in ["png","svg"] { if std.sys.Fs.exists("/usr/share/pixmaps/$name.$kind") ?? false { return "/usr/share/pixmaps/$name.$kind" } }
+    spare
+}
+
+// Halves a picture until it is close to the size it is shown at.
+priv fn reduced(p:Picture) -> Picture {
+    let now = p.clone()
+    while now.width >= 96 && now.height >= 96 {
+        let w = now.width/2
+        let h = now.height/2
+        let next = Picture { name:p.name.clone(),width:w,height:h }
+        for y in 0..h { for x in 0..w {
+            let sum:Vec<u64> = [0,0,0,0]
+            for k in 0..4u64 {
+                let at = ((y*2+k/2)*now.width+x*2+k%2)*4
+                let a = now.pixels[at+3].to_u64()
+                for c in 0..3u64 { sum[c] += now.pixels[at+c].to_u64()*a }
+                sum[3] += a
+            }
+            for c in 0..3u64 { next.pixels.push((sum[c]/std.num.max(sum[3],1)).to_u8()) }
+            next.pixels.push((sum[3]/4).to_u8())
+        } }
+        now = move next
+    }
+    now
+}
+
+priv fn appPicture(id:str,dirs:Vec<str>,roots:Vec<str>,chain:Vec<str>) -> Picture needs { std.sys.Fs } {
+    let none = Picture { name:"app:$id" }
+    let name = desktopIcon(id,dirs)
+    if name == "" { return none }
+    let path = iconFile(name,roots,chain)
+    if path == "" { return none }
+    let bytes = std.sys.Fs.read(path) ?? []
+    if path.ends_with(".svg") {
+        let p = drawn("app:$id",bytes.view_of(),64)
+        return if p.width > 0 { p } else { none }
+    }
+    try {
+        let i = image.decode(bytes.view_of(),image.Caps.default())?
+        reduced(Picture { name:"app:$id",width:i.w.to_u64(),height:i.h.to_u64(),pixels:i.pixels.clone() })
+    } catch { image.Error.Malformed | image.Error.Unsupported | image.Error.PixelLimit { .. } => none }
+}
+
+priv fn iconWorker(wanted:std.sync.Channel<Vec<str>>,ready:std.sync.Channel<Vec<Picture>>,home:str,dirs:Vec<str>) needs { std.sys.Fs } {
+    let roots:Vec<str> = ["$home/.local/share/icons","$home/.icons"]
+    for d in dirs { roots.push("$d/icons") }
+    let chain = themeChain(iconTheme(home),roots)
+    while true {
+        let ids = wanted.recv() catch { std.sync.ChannelClosed { .. } => { return } }
+        let out = [appPicture(id,dirs,roots,chain) for id in ids]
+        if ready.send(move out) is .Err(_) { return }
+    }
+}

@@ -35,15 +35,12 @@ priv struct Row {
     appChild:bool = false
 }
 
+// A handle to one process. Unlike a number, it cannot come to mean another
+// process that starts later.
 priv shareable extern service Linux {
-    fn config(key: i32) -> i64 = "sysconf"
     fn open_pid(pid:i32, flags:u32) -> i32 = "pidfd_open"
     fn signal(fd:i32, sig:i32, info:u64, flags:u32) -> i32 = "pidfd_send_signal"
     fn close(fd:i32) -> i32 = "close"
-    fn self_id() -> i32 = "getpid"
-    fn watcher(flags:i32) -> i32 = "inotify_init1"
-    fn watch(fd:i32,path:std.ffi.CStr,mask:u32) -> i32 = "inotify_add_watch"
-    fn receive(fd:i32,mut buf:[u8]) -> i64 = "read"
 }
 
 // The comm field may itself contain spaces and closing parentheses.
@@ -58,9 +55,10 @@ priv fn parseStat(line: str, page: u64) -> Row {
     Row { id:"$pid-${at(w,19)}",pid:pid,parent:n(w,1),name:line[start+1..end-1].clone(),cpu:n(w,11)+n(w,12),ram:n(w,21)*page,threads:n(w,17),state:at(w,0),detail:"Parent ${at(w,1)}   Nice ${at(w,16)}" }
 }
 
-priv fn tasks(mut s: Sample) needs { std.sys.Fs,Linux,Streams,std.sys.Process } {
-    let hz = Linux.config(2).to_u64()
-    let page = Linux.config(30).to_u64()
+priv fn tasks(mut s: Sample) needs { std.sys.Fs,std.sys.Process } {
+    let unit = machine()
+    let hz = unit.hz
+    let page = unit.page
     let active: Map<str,u64> = Map.new()
     s.processes.clear()
     if s.portalStamp==0 || diff(s.stamp,s.portalStamp)>=5000 {
@@ -161,7 +159,7 @@ priv fn parseServices(data:str,systemd:bool) -> Vec<Row> {
 }
 
 priv fn sendSignal(r:Row,verb:str) -> str needs { std.sys.Fs,Linux } {
-        if r.pid <= 1 || r.pid == Linux.self_id().to_u64() { return "Protected process" }
+        if r.pid <= 1 || "${r.pid}" == std.path.relative("/proc",std.sys.Fs.resolve("/proc/self") ?? "") { return "Protected process" }
         let fd = Linux.open_pid(r.pid.to_i32(),0)
         if fd < 0 { return "Process unavailable" }
         defer closePid(fd)

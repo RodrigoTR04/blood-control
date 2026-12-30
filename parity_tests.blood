@@ -116,7 +116,7 @@ test "PID 1 and the monitor reject actions before any system call to signal" {
     provide { std.sys.Host,Linux } {
         let init = Row {id:"test",pid:1,name:"init"}
         assert sendSignal(init,"Pause") == "Protected process"
-        let monitor = Row {id:"test",pid:Linux.self_id().to_u64(),name:"monitor"}
+        let monitor = Row {id:"test",pid:number(std.path.relative("/proc",std.sys.Fs.resolve("/proc/self")?)),name:"monitor"}
         assert sendSignal(monitor,"Stop") == "Protected process"
     }
 }

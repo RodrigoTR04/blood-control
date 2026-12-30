@@ -1,0 +1,5 @@
+#!/bin/sh
+# Starts the program with the graphics library that is installed with it.
+here=$(dirname "$(readlink -f "$0")")
+export LD_LIBRARY_PATH="$here/../lib/blood-control${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+exec "$here/../libexec/blood-control/blood-control" "$@"

@@ -3,13 +3,11 @@
 build/lib/libmc-nvtop.a: $(wildcard vendor/nvtop/* vendor/nvtop/patches/*)
 	sh vendor/nvtop/build.sh
 prepare: build/lib/libmc-nvtop.a
-	@mkdir -p build/lib
-	@for lib in gio-2.0.so.0 gtk-4.so.1 adwaita-1.so.0 glib-2.0.so.0 gobject-2.0.so.0; do \
-		path=$$(ldconfig -p | awk -v name="lib$$lib" '$$1 == name {print $$NF; exit}'); \
-		test -n "$$path" || { echo "Missing $$lib"; exit 1; }; \
-		printf "INPUT ( %s )\n" "$$path" > "build/lib/lib$${lib%.?}"; done
+# The program itself is build/control. ./control starts it with the graphics
+# library that Blood's ui package draws with.
 build: prepare translations
-	blood build -o control
+	sh vendor/wgpu/with.sh blood build -o build/control
+	install -m755 packaging/run control
 test: prepare
 	blood test
 run: build
@@ -21,9 +19,13 @@ clean:
 PREFIX ?= $(HOME)/.local
 .PHONY: install
 install: build
-	install -Dm755 control "$(DESTDIR)$(PREFIX)/bin/blood-control"
+	install -Dm755 packaging/launch "$(DESTDIR)$(PREFIX)/bin/blood-control"
+	install -Dm755 build/control "$(DESTDIR)$(PREFIX)/libexec/blood-control/blood-control"
+	install -Dm755 "$$(sh vendor/wgpu/fetch.sh)/lib/libwgpu_native.so" "$(DESTDIR)$(PREFIX)/lib/blood-control/libwgpu_native.so"
+	install -Dm644 vendor/wgpu/LICENSE "$(DESTDIR)$(PREFIX)/share/licenses/blood-control/wgpu-native"
 	install -Dm755 vendor/magpie/missioncenter-magpie-setup-linux "$(DESTDIR)$(PREFIX)/libexec/blood-control/missioncenter-magpie-setup-linux"
-	install -Dm644 blood-control.desktop "$(DESTDIR)$(PREFIX)/share/applications/io.missioncenter.Blood.desktop"
+	# Blood names the window in lower case, and the desktop finds its icon by that name.
+	install -Dm644 blood-control.desktop "$(DESTDIR)$(PREFIX)/share/applications/io.missioncenter.blood.desktop"
 	install -d "$(DESTDIR)$(PREFIX)/share/icons"
 	cp -R icons/. "$(DESTDIR)$(PREFIX)/share/icons/"
 	install -Dm644 COPYING "$(DESTDIR)$(PREFIX)/share/licenses/blood-control/COPYING"

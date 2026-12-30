@@ -91,7 +91,7 @@ test "reports rank consumers and name the culprit of each spike" {
 }
 
 test "the log round-trips through files and exports, and old days are dropped" {
-    provide { std.sys.Host,std.os.Libc,Journal } {
+    provide { std.sys.Host,std.os.Libc } {
         let root = "/tmp/blood-control-test-${std.sys.Clock.wall().ns}"
         let dir = "$root/usage"
         let now:u64 = 1798600000
@@ -205,14 +205,17 @@ test "virtual volumes and networks are not counted twice" {
 }
 
 test "failed exports keep the existing file, and one window holds the lock" {
-    provide { std.sys.Host,std.os.Libc,Journal } {
+    provide { std.sys.Host,std.os.Libc } {
         let root = "/tmp/blood-control-test-${std.sys.Clock.wall().ns}-lock"
         let dir = "$root/usage"
-        let first = lockUsage(dir)
-        assert first != 0 && lockUsage(dir) == 0
-        assert Journal.close(first) == 0
-        let second = lockUsage(dir)
-        assert second != 0 && Journal.close(second) == 0
+        if move lockUsage(dir) is .Some(first) {
+            if move lockUsage(dir) is .Some(other) {
+                std.sys.Fs.close_quiet(move other)
+                assert false
+            }
+            std.sys.Fs.close_quiet(move first)
+        } else { assert false }
+        if move lockUsage(dir) is .Some(second) { std.sys.Fs.close_quiet(move second) } else { assert false }
         assert appendRecords(dir,[sampleRecord(1000000000,"system","system",1,1)])
         std.sys.write_text("$root/out.csv","precious")?
         std.sys.Fs.make_dir_all("$root/out.csv.part")?

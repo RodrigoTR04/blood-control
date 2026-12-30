@@ -1,0 +1,95 @@
+namespace control
+
+// A canvas holds 128 triangles, so long histories are spread over several.
+priv fn chunk() -> u64 { 60 }
+
+priv struct Trace {
+    data:Vec<u64> = []
+    limit:u64 = 100
+    color:ui.Color
+    dashed:bool = false
+    fill:bool = true
+    down:bool = false
+    // The part of the height it uses, for graphs with a middle line.
+    half:bool = false
+}
+
+priv fn traced(mut v:ui.View<Msg>,key:str,w:f32,h:f32,t:Trace,opt:Options,phase:u64) {
+    let start = diff(t.data.len(),opt.points+1)
+    let count = t.data.len()-start
+    if count < 2 { return }
+    let tall = if t.half { h/2.0 } else { h }
+    let top = if t.down { tall } else { 0.0 }
+    let part:u64 = 0
+    while part*chunk() < count-1 {
+        v.canvas("$key$part",ui.Size { w:w,h:h },|mut c,_time| {
+            c.set_clip(ui.Rect.new(0.0,0.0,w,h))
+            let first = part*chunk()
+            let last = std.num.min(first+chunk(),count-1)
+            let line = ui.canvas.StrokeStyle { ink:t.color,width:1.0,dash_period:if t.dashed { 8.0 } else { 0.0 },dash_duty:if t.dashed { 0.5 } else { 1.0 },caps:if t.dashed { 16u32 } else { 0u32 } }
+            let shade = t.color.with_alpha(0.39)
+            let base = if t.down { top } else { top+tall }
+            let from = ui.canvas.Pt.new(0.0,0.0)
+            for i in first..=last {
+                let level = std.num.min(t.data[start+i],t.limit).to_f32()/std.num.max(t.limit,1).to_f32()*tall
+                let p = ui.canvas.Pt.new(abscissa(opt.points,count,i,phase).to_f32()*w,if t.down { top+level } else { top+tall-level })
+                if i > first {
+                    if t.fill && !t.dashed {
+                        let foot = ui.canvas.Pt.new(from.x,base)
+                        c.tri_solid(from,p,foot,shade,0u32)
+                        c.tri_solid(p,ui.canvas.Pt.new(p.x,base),foot,shade,0u32)
+                    }
+                    if opt.smooth {
+                        let mid = (from.x+p.x)/2.0
+                        c.cubic_bezier(from,ui.canvas.Pt.new(mid,from.y),ui.canvas.Pt.new(mid,p.y),p,line)
+                    } else { c.line(from,p,line) }
+                }
+                from = p
+            }
+        })
+        part += 1
+    }
+}
+
+priv fn graph(mut v:ui.View<Msg>,key:str,w:f32,h:f32,m:Meter,series:Vec<u64>,secondary:Vec<u64>,mini:bool,phase:u64) {
+    let ink = paint(m.color)
+    let st = v.style(ui.Style { radius:7.0,border_w:1.0,border:.Some(ink),clip_children:true })
+    v.stack(key,ui.Box { w:.Fixed(w),h:.Fixed(h),style:st }) { mut v =>
+        if !mini { v.canvas("grid",ui.Size { w:w,h:h },|mut c,_time| {
+            let pen = ui.canvas.StrokeStyle.plain(ink.with_alpha(0.2))
+            let rows = gridRows(h.to_u64())
+            for i in 1..rows {
+                let y = h*i.to_f32()/rows.to_f32()
+                c.line(ui.canvas.Pt.new(0.0,y),ui.canvas.Pt.new(w,y),pen)
+            }
+            let columns = gridColumns(w.to_u64())
+            let offset = gridOffset(m.options,columns,phase).to_f32()
+            for i in 0..columns {
+                let x = (i.to_f32()+offset)*w/columns.to_f32()
+                c.line(ui.canvas.Pt.new(x,0.0),ui.canvas.Pt.new(x,h),pen)
+            }
+        }) }
+        let opt = m.options.clone()
+        if !mini && m.key == "ram" {
+            traced(mut v,"standby",w,h,Trace { data:m.channels.lookup("Standby") ?? [],color:paint("#62a0ea") },opt,phase)
+            traced(mut v,"modified",w,h,Trace { data:m.channels.lookup("Modified") ?? [],color:paint("#e66100"),fill:false },opt,phase)
+        }
+        if !mini && m.cores.len() > 0 && opt.cpuMode >= 2 {
+            let palette = ["#3584e4","#e66100","#26a269","#9141ac","#e01b24","#33d3aa","#c88800","#62a0ea"]
+            let sum:Vec<u64> = []
+            for _ in 0..series.len() { sum.push(0) }
+            for i in 0..m.cores.len() {
+                let core = m.cores[i]
+                if opt.cpuMode == 3 {
+                    let offset = diff(sum.len(),core.len())
+                    for j in 0..std.num.min(core.len(),sum.len()) { sum[offset+j] += core[j] }
+                    traced(mut v,"core$i-",w,h,Trace { data:sum.clone(),limit:100*m.cores.len(),color:paint(palette[i%palette.len()]),fill:false },opt,phase)
+                } else { traced(mut v,"core$i-",w,h,Trace { data:core.clone(),color:paint(palette[i%palette.len()]),fill:false },opt,phase) }
+            }
+        } else {
+            traced(mut v,"main",w,h,Trace { data:series.clone(),limit:m.limit,color:ink,half:m.centered },opt,phase)
+            if m.centered { traced(mut v,"below",w,h,Trace { data:secondary.clone(),limit:m.limit,color:ink,half:true,down:true },opt,phase) }
+        }
+        if m.extra != "" { traced(mut v,"second",w,h,Trace { data:secondary.clone(),limit:m.limit,color:ink,dashed:true },opt,phase) }
+    }
+}

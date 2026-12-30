@@ -1,0 +1,634 @@
+namespace control
+
+// Interface logic that does not depend on how it is drawn.
+
+// The checkout, or the bin directory of an installation, whose other parts are
+// found from there.
+priv fn assets() -> str needs { std.sys.Fs } {
+    let dir = std.path.parent(std.sys.Fs.read_link("/proc/self/exe") ?? "") ?? "."
+    if dir.ends_with("/libexec/blood-control") { return "${dir[0..dir.len()-22]}/bin" }
+    if dir.ends_with("/build") { std.path.parent(dir) ?? dir } else { dir }
+}
+
+// Where sample i of count belongs, as a share of the width. The newest one
+// enters from beyond the right edge, and the oldest leaves past the left one.
+priv fn abscissa(points:u64,count:u64,i:u64,phase:u64) -> f64 {
+    let step = (points+i).to_f64()-count.to_f64()+phase.to_f64()/1000.0
+    step/(std.num.max(points,2)-1).to_f64()
+}
+
+test "graphs reach the left edge while they slide" {
+    let h:Vec<u64> = []
+    for i in 0..100 { history(mut h,i,60) }
+    assert h.len() == 61 && h[60] == 99
+    assert abscissa(60,h.len(),0,1000) == 0.0
+    assert abscissa(60,h.len(),0,0) < 0.0
+    assert abscissa(60,h.len(),1,0) == 0.0
+    assert abscissa(60,h.len(),60,0) == 1.0
+}
+
+// Lines about 60 pixels apart, and an even number of rows so that one marks
+// the middle.
+priv fn gridColumns(w:u64) -> u64 { std.num.max(1,(w+30)/60) }
+
+priv fn gridRows(h:u64) -> u64 { std.num.max(1,(h+50)/100)*2 }
+
+// How far the vertical lines have moved, as a share of their distance. They
+// travel to the left together with the samples.
+priv fn gridOffset(opt:Options,columns:u64,phase:u64) -> f64 {
+    let span = std.num.max(opt.points,2)-1
+    let moved = opt.ticks%span*columns*1000
+    let ahead = std.num.min(phase,1000)*columns
+    let period = span*1000
+    ((period*columns+ahead-moved)%period).to_f64()/period.to_f64()
+}
+
+test "the grid moves with the samples" {
+    let opt = Options { points:61,ticks:7 }
+    let before = gridOffset(opt,6,0)
+    opt.ticks = 8
+    assert gridOffset(opt,6,1000) == before
+    assert gridOffset(opt,6,0) < before
+    assert gridOffset(Options {},9,0) == 0.0
+    assert gridRows(400) == 8 && gridRows(40) == 2 && gridColumns(20) == 1
+}
+
+// Readings travel as text, one per line: a mark, the key, a tab and the value.
+//   *  headline          =  headline with a solid trace   -  with a dashed trace
+//   |  table row, the first one is the header
+//   #  section heading   %  usage bar (percent, note)     ~  preformatted line
+// Lines without a mark are key/value details.
+priv struct Fact {
+    mark:str = ""
+    key:str = ""
+    value:str = ""
+    note:str = ""
+}
+
+priv fn parseFacts(text:str) -> Vec<Fact> {
+    let out:Vec<Fact> = []
+    for line in text.lines() {
+        if line == "" { continue }
+        let mark = ""
+        for m in ["*","=","-","#","%","~","|"] { if line.starts_with(m) { mark = m.clone() } }
+        if mark == "|" {
+            let body = line[1..line.len()].clone()
+            if out.len() > 0 && out[out.len()-1].mark == "|" { out[out.len()-1].value.push("\n$body") }
+            else { out.push(Fact { mark:"|",value:body.clone() }) }
+            continue
+        }
+        if mark == "~" {
+            let body = line[1..line.len()].clone()
+            if out.len() > 0 && out[out.len()-1].mark == "~" { out[out.len()-1].value.push("\n$body") }
+            else { out.push(Fact { mark:"~",value:body.clone() }) }
+            continue
+        }
+        let parts = line[mark.len()..line.len()].clone().split("\t")
+        out.push(Fact { mark:mark.clone(),key:at(parts,0),value:at(parts,1).replace("\r","\n"),note:at(parts,2) })
+    }
+    out
+}
+
+// Plain text for the clipboard.
+priv fn factText(text:str) -> str {
+    let lines:Vec<str> = []
+    for f in parseFacts(text) {
+        lines.push(match f.mark {
+            "#" => "\n${f.key}"
+            "~" => f.value.clone()
+            "|" => f.value.clone()
+            "%" => "${f.key}: ${f.note}"
+            _ => if f.key.ends_with(":") { "${f.key} ${f.value}" } else { "${f.key}: ${f.value}" }
+        })
+    }
+    std.text.join(lines,"\n")
+}
+
+priv struct Facts {
+    root:u64
+    boxed:bool
+    shape:str = ""
+    slots:Vec<u64> = []
+    notes:Vec<u64> = []
+}
+
+test "facts keep marks, notes and preformatted blocks" {
+    let v = parseFacts("*Load\t4%\n\nType:\tSSD\n#Parts\n%sda1\t31\text4\n~one\n~ two")
+    assert v.len() == 5
+    assert v[0].mark == "*" && v[0].key == "Load" && v[0].value == "4%"
+    assert v[1].mark == "" && v[1].value == "SSD"
+    assert v[3].note == "ext4"
+    assert v[4].value == "one\n two"
+    assert factText("*Load\t4%\nType:\tSSD") == "Load: 4%\nType: SSD"
+}
+
+// Unit indices encode binary/decimal prefixes and bytes/bits independently.
+priv fn units(bytes:u64,mode:u64) -> str {
+    if mode == 0 { return size(bytes) }
+    let base:u64 = if mode == 2 { 1024 } else { 1000 }
+    let names = if mode == 1 { ["B","kB","MB","GB","TB","PB","EB"] } else if mode == 2 { ["bit","Kibit","Mibit","Gibit","Tibit","Pibit","Eibit"] } else { ["bit","kbit","Mbit","Gbit","Tbit","Pbit","Ebit"] }
+    let x = if mode >= 2 { std.num.min(bytes,std.u64.MAX/8)*8 } else { bytes }
+    let i:u64 = 0
+    let d:u64 = 1
+    while x/d >= base && i < 6 {
+        d *= base
+        i += 1
+    }
+    if i == 0 { return "$x ${names[i]}" }
+    "${decimal(x,d)} ${names[i]}"
+}
+
+priv struct Options {
+    points:u64 = 60
+    // Samples taken so far, which the grid of a graph moves along with.
+    ticks:u64 = 0
+    mem:u64 = 0
+    disk:u64 = 0
+    network:u64 = 3
+    dynamic:bool = true
+    smooth:bool = false
+    sliding:bool = false
+    kernel:bool = false
+    cpuMode:u64 = 0
+    cpuBottom:u64 = 1
+    middle:u64 = 1
+    bottom:u64 = 2
+    composition:bool = true
+    swap:bool = true
+    normalized:bool = false
+    merge:bool = false
+    muted:bool = false
+    separators:bool = false
+}
+
+priv fn loadSettings(dir:str) -> Map<str,str> needs { std.sys.Fs } {
+    let map:Map<str,str> = Map.new()
+    if dir != "" {
+        for line in read("$dir/display").lines() {
+            let v = line.split("=")
+            if v.len() == 2 { map.insert(v[0].clone(),v[1].clone()) }
+        }
+    }
+    map
+}
+
+priv fn fuzzy(a:str,b:str) -> bool {
+    if b=="" || a.contains(b) { return true }
+    if a=="" || b.len()>256 || a.len()>512 { return false }
+    let x:Vec<std.text.Char> = []
+    let y:Vec<std.text.Char> = []
+    for c in a.chars() { x.push(c) }
+    for c in b.chars() { y.push(c) }
+    let limit = std.num.max(x.len(),y.len())*6/10
+    if diff(x.len(),y.len())+diff(y.len(),x.len())>limit { return false }
+    let dist:Vec<u64> = []
+    for j in 0..=y.len() { dist.push(j) }
+    for i in 0..x.len() {
+        let corner = dist[0]
+        dist[0] = i+1
+        for j in 0..y.len() {
+            let prior = dist[j+1]
+            let cost:u64 = if x[i]==y[j] { 0 } else { 1 }
+            dist[j+1] = std.num.min(corner+cost,std.num.min(dist[j],prior)+1)
+            corner = prior
+        }
+    }
+    dist[y.len()]<=limit
+}
+
+priv fn unitFiles(user:bool) -> Map<str,str> needs { std.sys.Process } {
+    let args:Vec<str> = ["list-unit-files","--type=service,socket,mount","--no-pager","--no-legend","--plain","--full"]
+    if user { args.push("--user") }
+    let states:Map<str,str> = Map.new()
+    for line in runCommand("systemctl",args,15000000000).lines() {
+        let w = words(line)
+        if w.len()>=2 && unitName(w[0]) && !w[0].contains("@.") { states.insert(w[0].clone(),w[1].clone()) }
+    }
+    states
+}
+
+priv fn serviceState(r:Row) -> u64 {
+    if r.state=="active" || r.state.contains("started") { return 0 }
+    if r.state=="failed" || r.state.contains("crashed") { return 1 }
+    if r.enabled { return 2 }
+    3
+}
+
+priv fn reconcileUnits(mut rows:Vec<Row>,states:Map<str,str>,user:bool) {
+    let loaded:Set<str> = Set.new()
+    for r in mut rows {
+        let _ = loaded.insert(r.id.clone())
+        let state = states.lookup(r.id) ?? ""
+        r.enabled = state.starts_with("enabled")
+        
+    }
+    for k in states.keys_view() {
+        if loaded.contains(k) { continue }
+        let state = states.lookup(k) ?? ""
+        if state=="alias" { continue }
+        rows.push(Row { name:k.clone(),id:k.clone(),state:"inactive",detail:state.clone(),enabled:state.starts_with("enabled"),userUnit:user })
+    }
+}
+
+// Unit files change rarely, so callers reload them only now and then.
+priv struct UnitSample {
+    rows:Vec<Row> = []
+    files:Vec<Map<str,str>> = []
+}
+
+priv fn serviceRows(systemd:bool,known:Vec<Map<str,str>>,reload:bool) -> UnitSample needs { std.sys.Process } {
+    let out = UnitSample {}
+    if !systemd {
+        out.rows = services(false,false)
+        return out
+    }
+    for user in [false,true] {
+        let index:u64 = if user { 1 } else { 0 }
+        let files = if reload { unitFiles(user) } else if known.len() == 2 { known[index].clone() } else { Map.new() }
+        let rows = services(true,user)
+        reconcileUnits(mut rows,files,user)
+        for r in rows { out.rows.push(r.clone()) }
+        out.files.push(move files)
+    }
+    out
+}
+
+priv fn backgroundApps(data:str) -> Set<str> {
+    let apps:Set<str> = Set.new()
+    if !data.starts_with("aa{sv} ") { return apps }
+    let parts = data.split("\"app_id\" s \"")
+    for i in 1..parts.len() {
+        let key = at(parts[i].split("\""),0)
+        if key!="" { let _ = apps.insert(key.clone()) }
+    }
+    apps
+}
+
+priv fn accumulate(mut parent:Row,child:Row) {
+    parent.cpu += child.cpu
+    parent.io += child.io
+    parent.ram += child.ram
+    parent.net += child.net
+    parent.swap += child.swap
+    parent.gpu += child.gpu
+    parent.vram += child.vram
+    parent.threads += child.threads
+}
+
+priv fn processTree(nodes:Vec<Row>,folded:Set<str>,expanded:bool,merge:bool) -> Vec<Row> {
+    let rows = nodes.clone()
+    if merge {
+        let parents:Map<u64,u64> = Map.new()
+        for i in 0..rows.len() { parents.insert(rows[i].pid,i) }
+        for offset in 0..rows.len() {
+            let i = rows.len()-offset-1
+            if parents.lookup(rows[i].parent) is .Some(j) {
+                if j < i {
+                    let child = rows[i].clone()
+                    accumulate(mut rows[j],child)
+                }
+            }
+        }
+    }
+    let result:Vec<Row> = []
+    let maxDepth = std.u64.MAX
+    for r in rows {
+        if r.depth > maxDepth { continue }
+        maxDepth = if r.branch && expanded == folded.contains(r.id) { r.depth } else { std.u64.MAX }
+        result.push(r.clone())
+    }
+    result
+}
+
+priv fn attachServices(mut rows:Vec<Row>,processes:Vec<Row>,user:bool) {
+    let keys:Map<str,u64> = Map.new()
+    for i in 0..rows.len() { if rows[i].userUnit == user { keys.insert(rows[i].id.clone(),i) } }
+    for task in processes {
+        if task.userUnit != user { continue }
+        if keys.lookup(task.unit) is .Some(i) { accumulate(mut rows[i],task) }
+    }
+}
+
+// Units of the same name exist in both managers, and an application's child
+// also appears in the process list, so an ID alone does not identify a row.
+priv fn rowKey(r:Row) -> str { "${if r.userUnit { "u" } else { "s" }}${if r.appChild { "c${r.owner}" } else { "" }}:${r.id}" }
+
+priv fn foldKey(r:Row) -> str { if r.section || r.pid != 0 || r.desktop != "" { r.id.clone() } else { "${r.userUnit}:${r.id}" } }
+
+priv fn byNumber(a:u64,b:u64) -> Ordering {
+    if a < b { return .Less }
+    if a > b { return .Greater }
+    .Equal
+}
+
+// Ascending order for a column of columnNames.
+priv fn compare(a:Row,b:Row,column:u64) -> Ordering {
+    match column {
+        0 => std.text.cmp(std.text.lower(a.name),std.text.lower(b.name))
+        1 => byNumber(a.pid,b.pid)
+        2 => byNumber(a.cpu,b.cpu)
+        3 => byNumber(a.ram,b.ram)
+        4 => byNumber(a.swap,b.swap)
+        5 => byNumber(a.io,b.io)
+        6 => byNumber(a.net,b.net)
+        7 => byNumber(a.gpu,b.gpu)
+        8 => byNumber(a.vram,b.vram)
+        9 => byNumber(a.threads,b.threads)
+        10 => std.text.cmp(a.state,b.state)
+        _ => std.text.cmp(a.detail,b.detail)
+    }
+}
+
+// Ties always fall back to the name so idle entries keep a readable order.
+priv fn sortRows(mut rows:Vec<Row>,column:u64,descending:bool) {
+    rows.sort_by { a,b =>
+        let order = if descending { compare(b,a,column) } else { compare(a,b,column) }
+        if order is .Equal { order = compare(a,b,0) }
+        if order is .Equal { order = std.text.cmp(a.id,b.id) }
+        order
+    }
+}
+
+priv fn stateName(state:str) -> str {
+    match state { "R" => "Running", "S" => "Sleeping", "D" => "Waiting", "T" => "Paused", "t" => "Traced", "Z" => "Zombie", "I" => "Idle", _ => state.clone() }
+}
+
+priv fn rowText(r:Row,opt:Options,cores:u64) -> Vec<str> {
+    let name = r.name.replace("\t"," ").replace("\\x2d","-")
+    if r.section { return [name.clone(),"","","","","","","","","","",""] }
+    let factor = if opt.normalized { std.num.max(1,cores) } else { 1 }
+    let detail = if r.pid == 0 && r.desktop == "" { r.detail.replace("\t"," ") } else { "" }
+    [name.clone(),if r.pid == 0 { "" } else { "${r.pid}" },"${r.cpu/factor}%",units(r.ram,opt.mem),units(r.swap,opt.mem),"${units(r.io,opt.disk)}/s","${units(r.net,opt.network)}/s","${r.gpu}%",units(r.vram,opt.mem),"${r.threads}",stateName(r.state),detail.clone()]
+}
+
+// ---- persisted layout: sort, direction, tree, then columns in display order
+// with 100 added to hidden ones.
+
+priv fn hiddenByDefault(service:bool,i:u64) -> bool { i == 9 || (i == 10 && !service) || i == 11 || (i == 6 && service) || (i == 8 && service) }
+
+priv fn parseLayout(data:str,count:u64) -> Option<Vec<u64>> {
+    let v = words(data)
+    if v.len() != 3+count || n(v,0) >= count { return .None }
+    let seen:Set<u64> = Set.new()
+    let out:Vec<u64> = []
+    for i in 0..v.len() {
+        let x = n(v,i)
+        if i >= 3 && (x%100 >= count || x >= 200 || !seen.insert(x%100)) { return .None }
+        out.push(x)
+    }
+    .Some(out)
+}
+
+// One layout serves tasks and services. Indices are stable identifiers: saved
+// preferences, cells and sorting all refer to them.
+priv fn columnNames() -> Vec<str> { ["Name","PID","CPU","Memory","Swap","Drive","Network","GPU","GPU Memory","Threads","State","Description"] }
+
+priv fn matches(r:Row,name:str,filter:str) -> bool {
+    filter == "" || std.text.lower("$name ${r.name} ${r.comm} ${r.pid} ${r.app} ${r.desktop} ${r.detail}").contains(filter) || fuzzy(std.text.lower(name),filter)
+}
+
+// Resuming or starting something is harmless. Everything else asks first.
+priv fn needsConsent(verb:str) -> bool { verb != "Start" && verb != "Resume" && verb != "Enable" }
+
+priv fn consequence(verb:str,r:Row) -> str {
+    let scope = if r.processes > 1 { "This application runs ${r.processes} processes. " } else if r.pid != 0 { "PID ${r.pid}. " } else { "" }
+    scope.push(match verb {
+        "Force Stop" => "The process ends immediately and unsaved work is lost."
+        "Stop" => if r.pid == 0 && r.members.len() == 0 { "Anything that depends on this service may stop working." } else { "Unsaved work may be lost." }
+        "Restart" => "The service is briefly unavailable while it restarts."
+        "Disable" => "The service no longer starts automatically."
+        "Pause" => "It stops responding until you resume it."
+        _ => "How a process reacts to this signal depends on the program."
+    })
+    scope
+}
+
+
+priv fn deviceNames() -> Vec<str> { ["CPU","Memory","Disk","Network","GPU","NPU","Fan","Battery"] }
+
+priv fn meterKind(m:Meter) -> str { if m.kind == "Battery" { "Battery" } else { at(m.title.split(" · "),0) } }
+
+priv fn exceptKey(entries:Vec<str>,key:str) -> Vec<str> {
+    let next:Vec<str> = []
+    for k in entries {
+        if k!="" && k!=key && !next.contains(k) { next.push(k.clone()) }
+    }
+    next
+}
+
+priv fn channel(mut m:Meter,name:str) -> bool {
+    let samples = m.channels.lookup(name) ?? []
+    if samples.len() == 0 { return false }
+    m.graph = samples.clone()
+    m.limit = if name == "Temperature" || name == "Encode" { 100 } else { 1 }
+    for v in samples { m.limit = std.num.max(m.limit,v) }
+    let top = m.limits.lookup(name) ?? 0
+    m.limit = std.num.max(m.limit,top)
+    // The companion trace keeps its own scale and is drawn dashed.
+    let companion = match name { "Encode" => "Decode", "Memory" => "Shared", "Clock speed" => "Memory speed", _ => "" }
+    let other = m.channels.lookup(companion) ?? []
+    if companion != "Decode" {
+        let scale = m.limits.lookup(companion) ?? 0
+        for v in other { scale = std.num.max(scale,v) }
+        for v in mut other { v = (v.to_f64()*m.limit.to_f64()/std.num.max(scale,1).to_f64()).to_u64() }
+    }
+    m.extra = if other.len() > 0 { companion.clone() } else { "" }
+    m.second = move other
+    true
+}
+
+priv fn rounded125(x:u64) -> u64 {
+    let step:u64 = 1
+    while step*10 <= x { step *= 10 }
+    for k in [1u64,2,5,10] { if step*k >= x { return step*k } }
+    step*10
+}
+
+test "power scales round up to readable steps" {
+    assert rounded125(1000) == 1000
+    assert rounded125(1001) == 2000
+    assert rounded125(23456) == 50000
+    assert rounded125(51000) == 100000
+}
+
+test "companion traces keep their own scale" {
+    let m = Meter {key:"card0",title:"GPU",model:"",color:"",label:"",subtitle:"",stats:""}
+    m.channels.insert("Memory",[50])
+    m.channels.insert("Shared",[10])
+    m.limits.insert("Memory",100)
+    m.limits.insert("Shared",40)
+    assert channel(mut m,"Memory")
+    assert m.limit == 100 && m.second[0] == 25 && m.extra == "Shared"
+}
+
+priv fn refresh(mut s: Sample) needs { std.sys.Fs,std.sys.Process,std.sys.Clock } {
+    hardware(mut s)
+    let now = std.sys.Clock.now()/1000000
+    s.elapsed = diff(now,s.stamp)
+    s.stamp = now
+    s.ticks += 1
+    s.previous = std.mem.take(mut s.meters)
+    registry(mut s)
+    tasks(mut s)
+    processor(mut s)
+    memory(mut s)
+    disks(mut s)
+    networks(mut s)
+    accelerators(mut s)
+    batteries(mut s)
+    fans(mut s)
+    s.previous.clear()
+}
+
+priv fn snapshot(s: Sample) needs { std.sys.Stdio } {
+    for m in s.meters {
+        std.sys.Stdio.write_out("${m.title}   ${m.model}   ${m.subtitle}   ${m.label}\n") ?? ()
+    }
+    for app in s.apps { std.sys.Stdio.write_out("App   ${app.id}   ${std.text.join(["$pid" for pid in app.pids]," ")}\n") ?? () }
+    std.sys.Stdio.eprintln("${s.processes.len()} processes")
+}
+
+
+priv struct UnitRequest {
+    known:Vec<Map<str,str>> = []
+    reload:bool = false
+}
+
+// Reading the graphics devices alone takes about 50 ms, so it happens here too.
+priv fn sampler(jobs:std.sync.Channel<Sample>,done:std.sync.Channel<Sample>,nv:u64) needs { Nv,std.Unsafe, std.sys.Fs,std.sys.Process,std.sys.Clock } {
+    while true {
+        let s = jobs.recv() catch { std.sync.ChannelClosed { .. } => { return } }
+        s.graphics = nvRead(nv)
+        refresh(mut s)
+        if done.send(move s) is .Err(_) { return }
+    }
+}
+
+priv fn lister(jobs:std.sync.Channel<UnitRequest>,done:std.sync.Channel<UnitSample>,systemd:bool) needs { std.sys.Process } {
+    while true {
+        let job = jobs.recv() catch { std.sync.ChannelClosed { .. } => { return } }
+        if done.send(serviceRows(systemd,job.known,job.reload)) is .Err(_) { return }
+    }
+}
+
+priv fn setupName() -> str { "missioncenter-magpie-setup-linux" }
+
+// A copy that only root can change is run by its path. From anywhere else the
+// text itself is handed over: nobody can swap it while the password prompt is
+// open, and root need not be able to read the file, as with AppImages.
+priv fn setupArguments(helper:str,script:str,revert:bool) -> Vec<str> {
+    let args:Vec<str> = ["pkexec","--disable-internal-agent"]
+    if helper != "" { args.push(helper.clone()) } else { for a in ["/bin/sh","-c",script.clone(),setupName()] { args.push(a.clone()) } }
+    if revert { args.push("--revert") }
+    args
+}
+
+priv fn shellQuoted(path:str) -> str { "'${path.replace("'","'\\''")}'" }
+
+// The same for a terminal.
+priv fn setupCommand(helper:str,source:str,revert:bool) -> str {
+    let command = if helper != "" { "sudo ${shellQuoted(helper)}" } else { "sudo sh -c \"$$(cat ${shellQuoted(source)})\" setup" }
+    if revert { command.push(" --revert") }
+    command
+}
+
+@derive(Copy)
+priv enum SetupResult { Done, Partly, Dismissed, Refused, Failed }
+
+// pkexec answers 126 when the prompt is dismissed and 127 when it could not
+// authorize or start the script. The script answers 3 when it skipped a step.
+priv fn setupResult(code:i32) -> SetupResult {
+    match code { 0 => .Done, 3 => .Partly, 126 => .Dismissed, 127 => .Refused, _ => .Failed }
+}
+
+priv fn installed(program:str) -> bool needs { std.sys.Fs } {
+    for dir in ["/usr/local/sbin","/usr/local/bin","/usr/sbin","/usr/bin","/sbin","/bin"] { if std.sys.Fs.exists("$dir/$program") ?? false { return true } }
+    false
+}
+
+// What each row of the dialog says, in the same order.
+priv fn setupStates(s:Sample) -> Vec<str> needs { std.sys.Fs } {
+    let temperature = false
+    let power = false
+    let fan = false
+    for m in s.meters {
+        if m.key == "cpu" {
+            temperature = m.channels.contains("Temperature")
+            power = m.channels.contains("Power")
+        }
+        if meterKind(m) == "Fan" { fan = true }
+    }
+    let network = s.trafficStamp > 0 && diff(s.stamp,s.trafficStamp) < 15000
+    let out:Vec<str> = []
+    for on in [temperature,power,network,fan] { out.push(if on { "Available" } else { "Not available" }) }
+    if !network && !installed("nethogs") { out[2] = "NetHogs is not installed" }
+    if !fan && !installed("sensors-detect") { out[3] = "lm-sensors is not installed" }
+    out
+}
+
+test "only a system copy of the setup script is run by its path" {
+    assert setupArguments("/usr/libexec/x","text",false) == ["pkexec","--disable-internal-agent","/usr/libexec/x"]
+    assert setupArguments("","text",true) == ["pkexec","--disable-internal-agent","/bin/sh","-c","text",setupName(),"--revert"]
+}
+
+test "setup commands survive unusual paths" {
+    assert setupCommand("/usr/libexec/x","",true) == "sudo '/usr/libexec/x' --revert"
+    assert setupCommand("","/tmp/it's here",false) == "sudo sh -c \"$$(cat '/tmp/it'\\''s here')\" setup"
+}
+
+test "a dismissed prompt is not a failure" {
+    assert setupResult(0) is .Done
+    assert setupResult(3) is .Partly
+    assert setupResult(126) is .Dismissed
+    assert setupResult(127) is .Refused
+    assert setupResult(1) is .Failed && setupResult(-1) is .Failed
+}
+
+// Asks several programs for their version, which can take seconds, so a worker
+// does it once after the start.
+priv fn systemDetails(desktop:str,session:str,vt:str) -> str needs { std.sys.Fs,std.sys.Process } {
+    let release = read("/etc/os-release")
+    let text = "#Operating System"
+    fact(mut text,"Name",field(release,"PRETTY_NAME=").replace("\"",""))
+    fact(mut text,"Kernel Release",read("/proc/sys/kernel/osrelease"))
+    fact(mut text,"Kernel Version",read("/proc/sys/kernel/version"))
+    fact(mut text,"Architecture",command("uname",["-m"]))
+    fact(mut text,"Host name",read("/proc/sys/kernel/hostname"))
+    text.push(desktopInfo(desktop,session,vt))
+    text
+}
+
+priv fn inspectorVerbs() -> Vec<str> { ["Start","Stop","Restart","Enable","Disable"] }
+
+
+priv fn usageBuckets() -> u64 { 120 }
+
+priv fn usageMetrics() -> Vec<str> { ["CPU","Memory","Drive","Network","GPU","GPU Memory"] }
+
+priv fn usageColors() -> Vec<str> { ["#1c71d8","#62a0ea","#26a269","#dc8add","#f66151","#f66151"] }
+
+priv fn usageSpans() -> Vec<u64> { [3600,21600,86400,604800,2592000] }
+
+priv fn usageValue(x:u64,metric:u64,opt:Options) -> str {
+    match metric { 0 => "${decimal(x,100)}%", 4 => "${decimal(x,100)}%", 1 => units(x,opt.mem), 5 => units(x,opt.mem), 2 => "${units(x,opt.disk)}/s", _ => "${units(x,opt.network)}/s" }
+}
+
+// Rates add up to an amount of data. Percentages and memory do not.
+priv fn usageAmount(x:u64,metric:u64,opt:Options) -> str { match metric { 2 => units(x,opt.disk), 3 => units(x,opt.network), _ => "" } }
+
+priv fn whenName(time:u64,span:u64) -> str needs { std.sys.Fs } {
+    let m = moment(time)
+    if span < 86400 { clockName(m) } else { "${dayName(m)} ${clockName(m)}" }
+}
+
+// Scale for the chart: percentages up to 100, memory up to what is installed,
+// rates up to their highest value.
+priv fn usageLimit(r:Report,metric:u64,memory:u64) -> u64 {
+    let top:u64 = match metric { 0 => 10000, 4 => 10000, 1 => memory, _ => 1 }
+    for v in r.trace { top = std.num.max(top,v) }
+    top
+}
+
+priv fn wallSeconds() -> u64 needs { std.sys.Clock } { (std.sys.Clock.wall().ns/1000000000).to_u64() }
+
+priv fn ordinate(v:u64,limit:u64,h:u64) -> f64 { h.to_f64()*(1.0-std.num.min(v,limit).to_f64()/std.num.max(1,limit).to_f64()) }

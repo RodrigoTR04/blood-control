@@ -1,0 +1,204 @@
+namespace control
+
+// Colours, text and controls, after the original application.
+priv struct Look {
+    bg:ui.Color
+    side:ui.Color
+    card:ui.Color
+    line:ui.Color
+    text:ui.Color
+    dim:ui.Color
+    accent:ui.Color
+    hover:ui.Color
+    chosen:ui.Color
+    raised:ui.Color
+    danger:ui.Color
+    good:ui.Color
+    warn:ui.Color
+    dark:bool
+    icons:Map<str,ui.ImageId>
+}
+
+priv fn look(dark:bool,icons:Map<str,ui.ImageId>) -> Look {
+    let ink = ui.Color.from_rgb(if dark { 0xffffffu32 } else { 0x2f2f33u32 },1.0)
+    let ground = ui.Color.from_rgb(if dark { 0x222226u32 } else { 0xfafafbu32 },1.0)
+    Look {
+        bg:ground
+        side:ui.Color.from_rgb(if dark { 0x2e2e32u32 } else { 0xebebedu32 },1.0)
+        card:ui.Color.from_rgb(if dark { 0x36363au32 } else { 0xffffffu32 },1.0)
+        line:ui.Color.over_srgb(ground,ink,0.14)
+        text:ink
+        dim:ui.Color.over_srgb(ground,ink,0.62)
+        accent:ui.Color.from_rgb(0x3584e4u32,1.0)
+        hover:ui.Color.over_srgb(ground,ink,0.1)
+        chosen:ui.Color.over_srgb(ground,ink,0.17)
+        raised:ui.Color.over_srgb(ground,ink,0.1)
+        danger:ui.Color.from_rgb(if dark { 0xff7b63u32 } else { 0xc01c28u32 },1.0)
+        good:ui.Color.from_rgb(if dark { 0x78e9abu32 } else { 0x1b8553u32 },1.0)
+        warn:ui.Color.from_rgb(if dark { 0xffc252u32 } else { 0x905400u32 },1.0)
+        dark:dark
+        icons:icons.clone()
+    }
+}
+
+priv fn paint(hexadecimal:str) -> ui.Color { ui.Color.from_rgb(hex(hexadecimal.replace("#","")).to_u32(),1.0) }
+
+// Weights are 0 for regular to 3 for bold.
+priv fn type(size:f32,weight:u8) -> ui.Font { ui.Font { size_pt:size,face:weight,explicit_face:true } }
+
+priv fn say(mut v:ui.View<Msg>,key:str,text:str,size:f32,weight:u8,ink:ui.Color) {
+    v.text_box(key,text,.Hug,.Fixed(size*1.45),v.style(ui.Style { font:type(size,weight),color:.Some(ink) }))
+}
+
+// Text that gives way to its neighbours and is cut at the end.
+priv fn wide(mut v:ui.View<Msg>,key:str,text:str,size:f32,weight:u8,ink:ui.Color) {
+    v.text_box(key,text,.Fill,.Fixed(size*1.45),v.style(ui.Style { font:type(size,weight),color:.Some(ink) }))
+}
+
+priv fn prose(mut v:ui.View<Msg>,key:str,text:str,size:f32,ink:ui.Color) {
+    v.text_box(key,text,.Fill,.Hug,v.style(ui.Style { font:type(size,0),color:.Some(ink) }))
+}
+
+priv fn icon(mut v:ui.View<Msg>,key:str,name:str,size:f32,k:Look) {
+    v.image(key,ui.Size { w:size,h:size },k.icons.lookup(name) ?? ui.ImageId.none())
+    v.decorative()
+}
+
+@derive(Copy)
+priv enum Face { Plain, Raised, Primary, Danger }
+
+// A button with an icon, a caption or both. An empty message disables it.
+priv fn push(mut v:ui.View<Msg>,key:str,picture:str,title:str,on:bool,face:Face,k:Look,usable:bool,move msg:Msg) {
+    let fill:Option<ui.Color> = match face { .Plain => if on { .Some(k.chosen) } else { .None }, .Raised => .Some(if on { k.chosen } else { k.raised }), .Primary => .Some(k.accent), .Danger => .Some(ui.Color.over_srgb(k.bg,k.danger,0.35)) }
+    let over = match face { .Primary => ui.Color.over_srgb(k.accent,k.text,0.12), .Danger => ui.Color.over_srgb(k.bg,k.danger,0.5), _ => ui.Color.over_srgb(k.bg,k.text,0.21) }
+    let st = v.style(ui.Style { radius:9.0,pad:ui.Insets.xy(if title == "" { 9.0 } else { 12.0 },0.0),bg:fill,hover_bg:if usable { .Some(over) } else { .None },opacity:if usable { 1.0 } else { 0.45 },animate:true })
+    v.row(key,ui.Box { w:.Hug,h:.Fixed(34.0),align:.Center,justify:.Center,gap:7.0,style:st }) { mut v =>
+        if usable { v.on_click(move msg) }
+        if picture != "" { icon(mut v,"i",picture,16.0,k) }
+        if title != "" { say(mut v,"t",title,13.0,2,if face is .Primary { ui.Color.from_rgb(0xffffffu32,1.0) } else { k.text }) }
+    }
+}
+
+priv fn tab(mut v:ui.View<Msg>,key:str,picture:str,title:str,on:bool,k:Look,move msg:Msg) {
+    let st = v.style(ui.Style { radius:9.0,bg:if on { .Some(k.chosen) } else { .None },hover_bg:.Some(k.hover),animate:true })
+    v.row(key,ui.Box { w:.Fixed(136.0),h:.Fixed(34.0),align:.Center,justify:.Center,gap:7.0,style:st }) { mut v =>
+        v.on_click(move msg)
+        icon(mut v,"i",picture,16.0,k)
+        say(mut v,"t",title,13.0,2,k.text)
+    }
+}
+
+// A row of choices of which one is taken.
+priv fn choices(mut v:ui.View<Msg>,key:str,names:Vec<str>,picked:u64,k:Look,pick:|u64| -> Msg) {
+    v.row(key,ui.Box { w:.Hug,gap:2.0,style:v.style(ui.Style { radius:9.0,bg:.Some(k.raised),pad:ui.Insets.all(2.0) }) }) { mut v =>
+        for i in 0..names.len() {
+            let st = v.style(ui.Style { radius:7.0,pad:ui.Insets.xy(12.0,0.0),bg:if i == picked { .Some(ui.Color.over_srgb(k.bg,k.text,0.3)) } else { .None },hover_bg:.Some(ui.Color.over_srgb(k.bg,k.text,0.21)) })
+            v.row_ix(i,ui.Box { w:.Hug,h:.Fixed(28.0),align:.Center,style:st }) { mut v =>
+                v.on_click(pick(i))
+                say(mut v,"t",names[i],12.5,2,k.text)
+            }
+        }
+    }
+}
+
+priv fn toggle(mut v:ui.View<Msg>,key:str,on:bool,k:Look,move msg:Msg) {
+    let at = v.spring("$key-at",if on { 1.0 } else { 0.0 },motion.SETTLE)
+    v.row(key,ui.Box { w:.Fixed(42.0),h:.Fixed(24.0),align:.Center,pad:ui.Insets { left:3.0+at*18.0,top:0.0,right:0.0,bottom:0.0,specified:true },style:v.style(ui.Style { radius:12.0,bg:.Some(if on { k.accent } else { ui.Color.over_srgb(k.bg,k.text,0.3) }),animate:true }) }) { mut v =>
+        v.on_click(move msg)
+        v.rect("knob",ui.Box { w:.Fixed(18.0),h:.Fixed(18.0),style:v.style(ui.Style { radius:9.0,bg:.Some(ui.Color.from_rgb(0xffffffu32,1.0)) }) })
+    }
+}
+
+// Rows with a title, a line below it, and something at the end.
+priv fn board(mut v:ui.View<Msg>,key:str,k:Look,body:|mut ui.View<Msg>| -> ()) {
+    v.col(key,ui.Box { style:v.style(ui.Style { radius:12.0,bg:.Some(k.card),border_w:1.0,border:.Some(k.line),clip_children:true }) }) { mut v => body(mut v) }
+}
+
+priv fn entry(mut v:ui.View<Msg>,key:str,first:bool,title:str,text:str,k:Look,end:|mut ui.View<Msg>| -> ()) {
+    v.col(key,ui.Box {}) { mut v =>
+        if !first { v.rect("line",ui.Box { h:.Fixed(1.0),style:v.style(ui.Style { bg:.Some(k.line) }) }) }
+        v.row("row",ui.Box { align:.Center,gap:14.0,min_h:50.0,pad:ui.Insets.xy(14.0,8.0) }) { mut v =>
+            v.col("t",ui.Box { gap:2.0 }) { mut v =>
+                prose(mut v,"a",title,14.0,k.text)
+                if text != "" { prose(mut v,"b",text,11.5,k.dim) }
+            }
+            end(mut v)
+        }
+    }
+}
+
+priv fn heading(mut v:ui.View<Msg>,key:str,text:str,k:Look) { say(mut v,key,text,14.0,3,k.text) }
+
+priv fn progress(mut v:ui.View<Msg>,key:str,share:f32,width:f32,k:Look) {
+    v.row(key,ui.Box { w:.Fixed(width),h:.Fixed(8.0),style:v.style(ui.Style { radius:4.0,bg:.Some(ui.Color.over_srgb(k.card,k.text,0.15)),clip_children:true }) }) { mut v =>
+        v.rect("on",ui.Box { w:.Fixed(std.num.clamp(share,0.0,1.0)*width),h:.Fixed(8.0),style:v.style(ui.Style { radius:4.0,bg:.Some(k.accent) }) })
+    }
+}
+
+// A dialog over the dimmed window. A click beside it or Escape closes it.
+priv fn sheet(mut v:ui.View<Msg>,key:str,title:str,w:f32,h:f32,k:Look,body:|mut ui.View<Msg>| -> (),foot:|mut ui.View<Msg>| -> ()) {
+    let size = v.vp()
+    let width = std.num.min(w,size.w-24.0)
+    let height = std.num.min(h,size.h-24.0)
+    v.stack(key,ui.Box { h:.Fill,style:v.style(ui.Style { overlay:true,bg:.Some(ui.Color.from_rgb(0u32,0.45)),fade_enter:true,fade_exit:true }) }) { mut v =>
+        keys(mut v,false)
+        v.rect("beside",ui.Box { h:.Fill })
+        v.on_click(.Do("close"))
+        v.col("place",ui.Box { h:.Fill,pad:ui.Insets { left:(size.w-width)/2.0,top:(size.h-height)/2.0,right:0.0,bottom:0.0,specified:true } }) { mut v =>
+            v.col("panel",ui.Box { w:.Fixed(width),h:.Fixed(height),style:v.style(ui.Style { overlay:true,radius:15.0,bg:.Some(if k.dark { ui.Color.from_rgb(0x2a2a2eu32,1.0) } else { k.bg }),border_w:1.0,border:.Some(k.line),clip_children:true,fade_enter:true,fade_exit:true,enter_dy:14.0,shadow_blur:24.0,shadow_dy:8.0,shadow_alpha:0.35 }) }) { mut v =>
+                v.row("head",ui.Box { h:.Fixed(47.0),align:.Center,pad:ui.Insets.xy(8.0,0.0) }) { mut v =>
+                    v.spacer("left",.Fixed(34.0),.Fixed(1.0))
+                    v.space()
+                    say(mut v,"title",title,14.0,3,k.text)
+                    v.space()
+                    push(mut v,"close","close","",false,.Plain,k,true,.Do("close"))
+                }
+                v.scroll("body",ui.Box { h:.Fill,gap:14.0,pad:ui.Insets { left:18.0,top:4.0,right:18.0,bottom:20.0,specified:true } }) { mut v => body(mut v) }
+                v.row("foot",ui.Box { gap:8.0,align:.Center }) { mut v => foot(mut v) }
+            }
+        }
+    }
+}
+
+priv struct Item {
+    title:str = ""
+    keys:str = ""
+    act:str = ""
+    // A heading, a line, or an entry with a mark when it is on.
+    heading:bool = false
+    on:bool = false
+    marks:bool = false
+    danger:bool = false
+}
+
+// A menu at a point of the window, moved inside when it would leave it.
+priv fn popup(mut v:ui.View<Msg>,x:f32,y:f32,w:f32,items:Vec<Item>,k:Look,top:f32,extra:|mut ui.View<Msg>| -> ()) {
+    let size = v.vp()
+    let tall:f32 = 14.0+top
+    for i in items { tall += if i.title == "" { 9.0 } else if i.heading { 25.0 } else { 30.0 } }
+    let height = std.num.min(tall,size.h-16.0)
+    let left = std.num.max(std.num.min(x,size.w-w-8.0),8.0)
+    let from = std.num.max(std.num.min(y,size.h-height-8.0),8.0)
+    v.stack("menu",ui.Box { h:.Fill,style:v.style(ui.Style { overlay:true }) }) { mut v =>
+        keys(mut v,false)
+        v.rect("beside",ui.Box { h:.Fill })
+        v.on_click(.Do("dismiss"))
+        v.on_right_click(.Do("dismiss"))
+        v.col("place",ui.Box { h:.Fill,pad:ui.Insets { left:left,top:from,right:0.0,bottom:0.0,specified:true } }) { mut v =>
+            v.scroll("list",ui.Box { w:.Fixed(w),h:.Fixed(height),pad:ui.Insets.all(6.0),style:v.style(ui.Style { overlay:true,radius:12.0,bg:.Some(k.card),border_w:1.0,border:.Some(k.line),fade_enter:true,fade_exit:true,enter_dy:-8.0,shadow_blur:16.0,shadow_dy:4.0,shadow_alpha:0.3 }) }) { mut v =>
+                extra(mut v)
+                for n in 0..items.len() {
+                    let i = items[n].clone()
+                    if i.title == "" { v.col_ix(n,ui.Box { h:.Fixed(9.0),justify:.Center }) { mut v => v.rect("l",ui.Box { h:.Fixed(1.0),style:v.style(ui.Style { bg:.Some(k.line) }) }) } }
+                    else if i.heading { v.row_ix(n,ui.Box { h:.Fixed(25.0),align:.Center,pad:ui.Insets.xy(8.0,0.0) }) { mut v => say(mut v,"h",i.title,11.0,3,k.dim) } }
+                    else { v.row_ix(n,ui.Box { h:.Fixed(30.0),align:.Center,gap:8.0,style:v.style(ui.Style { radius:7.0,pad:ui.Insets.xy(8.0,0.0),hover_bg:.Some(k.chosen) }) }) { mut v =>
+                        v.on_click(.Do(i.act.clone()))
+                        if i.marks { icon(mut v,"m",if i.on { "check" } else { "" },14.0,k) }
+                        wide(mut v,"t",i.title,13.0,0,if i.danger { k.danger } else { k.text })
+                        if i.keys != "" { say(mut v,"k",i.keys,11.5,0,k.dim) }
+                    } }
+                }
+            }
+        }
+    }
+}

@@ -131,16 +131,14 @@ priv fn ejectDisk(m:Meter) -> Ejection needs { std.sys.Fs,std.sys.Process } {
 }
 
 // Files a process keeps open below the drive's mount points.
-priv fn openFiles(pid:str,mounts:Vec<str>) -> str needs { std.sys.Fs,Streams,std.mem.Arena } {
+priv fn openFiles(pid:str,mounts:Vec<str>) -> str needs { std.sys.Fs } {
     let found:Set<str> = Set.new()
-    let buf = std.bytes.of_str(std.text.repeat(" ",1024))
     let links = ["/proc/$pid/cwd"]
     let all:Vec<str> = [links[0].clone()]
     for fd in files("/proc/$pid/fd") { all.push("/proc/$pid/fd/$fd") }
     for link in all {
-        let count = Streams.link(cstr(link),mut buf)
-        if count <= 0 { continue }
-        let path = std.text.from_utf8_slice(buf.view_of()[0..count.to_u64()]) ?? ""
+        let path = std.sys.Fs.read_link(link) ?? ""
+        if path == "" { continue }
         for root in mounts { if path == root || path.starts_with("$root/") { let _ = found.insert(path.clone()) } }
         if found.len() >= 8 { break }
     }
