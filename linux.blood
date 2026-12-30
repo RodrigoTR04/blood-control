@@ -142,8 +142,10 @@ priv fn rate(mut s: Sample, key: str, x: u64) -> u64 {
     delta(mut s,key,x)*1000/std.num.max(s.elapsed,1)
 }
 
+// Keeps one sample more than a graph has points. It is the one that is leaving
+// at the left edge while the graph slides.
 priv fn history(mut h: Vec<u64>, x: u64, count:u64) {
-    if h.len() >= count { h = h.slice(h.len()-count+1,h.len()) }
+    if h.len() > count { h = h.slice(h.len()-count,h.len()) }
     h.push(x)
 }
 

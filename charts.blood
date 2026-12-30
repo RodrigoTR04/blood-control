@@ -36,10 +36,27 @@ priv fn stroke(canvas:u64,path:u64,color:Color,dash:bool) needs { Gtk } {
     Gtk.freePen(pen)
 }
 
+// Where sample i of count belongs, as a share of the width. The newest one
+// enters from beyond the right edge, and the oldest leaves past the left one.
+priv fn abscissa(points:u64,count:u64,i:u64,phase:u64) -> f64 {
+    let step = (points+i).to_f64()-count.to_f64()+phase.to_f64()/1000.0
+    step/(std.num.max(points,2)-1).to_f64()
+}
+
+test "graphs reach the left edge while they slide" {
+    let h:Vec<u64> = []
+    for i in 0..100 { history(mut h,i,60) }
+    assert h.len() == 61 && h[60] == 99
+    assert abscissa(60,h.len(),0,1000) == 0.0
+    assert abscissa(60,h.len(),0,0) < 0.0
+    assert abscissa(60,h.len(),1,0) == 0.0
+    assert abscissa(60,h.len(),60,0) == 1.0
+}
+
 // The X origin advances by one sample between refreshes. GTK clips the
 // incoming segment to the plot, including at the boundaries of a CPU grid.
 priv fn trace(canvas:u64,h:Vec<u64>,limit:u64,area:Area,color:str,dashed:bool,opt:Options,phase:u64,fill:bool,down:bool) needs { Gtk,std.mem.Arena } {
-    let start = diff(h.len(),opt.points)
+    let start = diff(h.len(),opt.points+1)
     let count = h.len()-start
     if count == 0 { return }
     let path = Gtk.path()
@@ -48,7 +65,7 @@ priv fn trace(canvas:u64,h:Vec<u64>,limit:u64,area:Area,color:str,dashed:bool,op
     let last:f32 = 0.0
     let before:f32 = 0.0
     for i in 0..count {
-        let x = area.x+((opt.points-count+i).to_f32()+phase.to_f32()/1000.0)*area.width/(opt.points-1).to_f32()
+        let x = area.x+abscissa(opt.points,count,i,phase).to_f32()*area.width
         let level = ordinate(h[i+start],limit,area.height.to_u64())
         let y = area.y+(if down { area.height-level } else { level })
         if i == 0 {
