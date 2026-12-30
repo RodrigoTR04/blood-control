@@ -27,7 +27,7 @@ The snapshot option samples twice and prints a summary, including the running ap
 
 Preferences are stored under `$XDG_CONFIG_HOME/blood-control` or `~/.config/blood-control`.
 
-The title bar follows the desktop. Where the window manager draws title bars, such as on KDE Plasma or Xfce, the window uses its theme and buttons. Elsewhere, such as on GNOME, the buttons sit inside the window in the order set there. Preferences, General, Title Bar overrides this.
+The title bar follows the desktop. Where the window manager draws title bars, such as on KDE Plasma or Xfce, the window uses its theme and buttons. Elsewhere, such as on GNOME, the buttons sit inside the window in the order set there. On Wayland this depends on what the compositor offers GTK, and `GTK_CSD` is honoured. Tiling window managers often draw frames without buttons. Preferences, General, Title Bar can keep the buttons inside the window instead.
 
 Actions that stop, pause or disable something ask for confirmation. Process signals use pidfds and a start-time check, and a group that changed while the prompt was open is left alone. System services go through polkit, which may ask for your password. Eject unmounts a removable drive and powers it off through UDisks.
 
