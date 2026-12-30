@@ -64,6 +64,16 @@ In CSV exports, names that start like a formula begin with an apostrophe, so tha
 
 Samplers live in `linux`, `devices`, `hardware`, `accounting`, `sharing`, `desktop`, `bus`, `nvtop` and `tasks`. They describe devices as text facts, which `facts.blood` turns into widgets. `table` and `rows` drive the virtualized process and service tables, `performance` and `charts` the graphs. `main` runs the window while two worker tasks take the samples.
 
+## Releases
+
+```sh
+packaging/release-appimage.sh
+```
+
+This writes `dist/blood-control-VERSION-ARCH.AppImage` and its SHA-256 checksum. It builds the current commit in a temporary copy, so uncommitted changes are left out, and runs the tests and the finished AppImage. The result works on any x86-64 or ARM64 processor, depending on where it is built. `appimagetool` and the AppImage runtime are pinned downloads, verified by checksum.
+
+The AppImage uses the GTK 4, libadwaita and glibc libraries of the system it runs on, and needs at least the glibc version printed at the end. Build on the oldest distribution you want to support. To release a new version, update it in `package.blood`, `shortcuts.blood` and `packaging/snap.yaml`, commit and tag the commit `vVERSION`. The script refuses to build when they disagree.
+
 ## Verification and limitations
 
 ```sh
@@ -74,4 +84,4 @@ make build
 desktop-file-validate blood-control.desktop
 ```
 
-`make appimage`, `make flatpak` and `make snap` build packages. Tested on x86-64 Linux with AMD graphics and systemd, with the interface driven under Xvfb. NVIDIA, Intel and NPU readings, SATA SMART tables, OpenRC, fan controllers, system service authorization and drive ejection have not been tested on real systems. Interface text missing from the upstream catalogs appears in English.
+`make appimage`, `make flatpak` and `make snap` build packages from the working directory for this computer. `packaging/release-appimage.sh` builds an AppImage to publish, see [Releases](#releases). Tested on x86-64 Linux with AMD graphics and systemd, with the interface driven under Xvfb. NVIDIA, Intel and NPU readings, SATA SMART tables, OpenRC, fan controllers, system service authorization and drive ejection have not been tested on real systems. Interface text missing from the upstream catalogs appears in English.
