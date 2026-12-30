@@ -43,7 +43,7 @@ priv struct MainMenu {
 }
 
 // Entries carry the same codes as their keyboard shortcuts.
-priv fn menuCodes() -> Vec<u64> { [11,3,8,4,28,29,30] }
+priv fn menuCodes() -> Vec<u64> { [11,31,3,8,4,28,29,30] }
 
 priv fn mainMenu() -> MainMenu needs { Gtk,std.mem.Arena } {
     let menu = Gtk.box_new(1,2)
@@ -74,6 +74,7 @@ priv fn mainMenu() -> MainMenu needs { Gtk,std.mem.Arena } {
     Gtk.add(menu,Gtk.separator(0))
     let items:Vec<u64> = [
         menuItem(menu,"Summary","Ctrl+M"),
+        menuItem(menu,"Usage Log","Ctrl+U"),
         menuItem(menu,"Preferences","Ctrl+,"),
         menuItem(menu,"System Information","Ctrl+A"),
         menuItem(menu,"Keyboard Shortcuts","Ctrl+?"),
@@ -109,7 +110,10 @@ priv fn lister(jobs:std.sync.Channel<UnitRequest>,done:std.sync.Channel<UnitSamp
     }
 }
 
-priv fn desktop(mut s:Sample,proc:u64,nv:u64) needs { Nv,std.Unsafe,std.tasks.Tasks,Gtk,Linux,Streams,std.sys.Env,std.sys.Process,std.sys.Fs,std.sys.Clock,std.mem.Arena } {
+priv fn desktop(mut s:Sample,proc:u64,nv:u64) needs { Nv,std.Unsafe,std.tasks.Tasks,Gtk,Linux,Streams,Journal,std.sys.Env,std.sys.Process,std.sys.Fs,std.sys.Clock,std.mem.Arena } {
+    // The desktop file has the same name, which ties the window to its icon.
+    Gtk.programName(c"io.missioncenter.Blood")
+    Gtk.applicationName(c"Mission Center")
     Gtk.init()
     locale()
     icons(assets())
@@ -157,6 +161,9 @@ priv fn desktop(mut s:Sample,proc:u64,nv:u64) needs { Nv,std.Unsafe,std.tasks.Ta
 
     let dir = configDir()
     let panel = panel(dir)
+    let logPage = usagePage(mut panel)
+    let logView = usageView()
+    let log = UsageLog { dir:stateDir() }
     let onboarding = introduction()
     initTable(mut tasksView,panel,"tasksLayout")
     initTable(mut svcView,panel,"servicesLayout")
@@ -244,6 +251,7 @@ priv fn desktop(mut s:Sample,proc:u64,nv:u64) needs { Nv,std.Unsafe,std.tasks.Ta
                     28 => { Gtk.uri(win,c"https://gitlab.com/mission-center-devs/mission-center/-/wikis/Home",0) }
                     29 => { Gtk.dialogShow(onboarding.win,win) }
                     30 => { aboutApp(win) }
+                    31 => { Gtk.dialogShow(logView.win,win) }
                     _ => {}
                 }
                 if code >= 5 && code <= 7 {
@@ -253,6 +261,15 @@ priv fn desktop(mut s:Sample,proc:u64,nv:u64) needs { Nv,std.Unsafe,std.tasks.Ta
                 }
                 if code == 11 { compact = !compact }
                 if pop(p.expandWindow) { compact = false }
+                if pop(logPage.open) { Gtk.dialogShow(logView.win,win) }
+                if pop(logPage.remove) { confirm(win,logView.win,"Delete the usage log?","Everything recorded so far is removed. Exported files are kept.","Delete") }
+                if event(logView.win,c"answer") == 1 {
+                    deleteUsage(log.dir)
+                    log.tally = Tally {}
+                    log.revision += 1
+                    toast(toasts,"Usage log deleted")
+                }
+                if Gtk.mapped(logView.win) != 0 { usageActions(mut logView,mut log,s,panel,win) }
                 if Gtk.mapped(onboarding.win) != 0 { setupActions(mut onboarding,win,toasts) }
 
                 // The menu offers preset intervals. Preferences accept any value.
@@ -329,6 +346,7 @@ priv fn desktop(mut s:Sample,proc:u64,nv:u64) needs { Nv,std.Unsafe,std.tasks.Ta
                     s.options = opt.clone()
                     sampling = false
                     fresh = true
+                    recordUsage(mut log,s,panel,toasts)
                 }
                 if compact || page == 0 {
                     if fresh || changed || edited { paintDevices(mut p,s,panel) }
@@ -432,6 +450,7 @@ priv fn desktop(mut s:Sample,proc:u64,nv:u64) needs { Nv,std.Unsafe,std.tasks.Ta
     std.sync.Channel.release(move sampled)
     std.sync.Channel.release(move requests)
     std.sync.Channel.release(move listed)
+    let _ = flushUsage(mut log)
     if dir != "" {
         let defaultW:i32 = 0
         let defaultH:i32 = 0
@@ -464,7 +483,7 @@ priv fn searchControls(t:Table,find:u64,code:u64) needs { Gtk } {
 }
 
 pub fn main() {
-    provide { std.Unsafe,Nv,std.tasks.PoolTasks, std.sys.Host, Linux, Streams, Gtk, std.mem.Arena } {
+    provide { std.Unsafe,Nv,std.tasks.PoolTasks, std.sys.Host, Linux, Streams, Journal, Gtk, std.mem.Arena } {
         let s = Sample { environment:environment(),configDir:overrides() }
         let nv = nvOpen()
         defer nvClose(nv)

@@ -1,0 +1,440 @@
+namespace control
+
+// The usage log: what kept the machine busy, and when. Every interval adds one
+// row for the whole system and one for each of the heaviest applications and
+// programs. Each day has its own CSV file in the state directory.
+priv shareable extern service Journal {
+    fn open(path:std.ffi.CStr,mode:std.ffi.CStr) -> u64 = "fopen"
+    fn put(text:std.ffi.CStr,file:u64) -> i32 = "fputs"
+    fn close(file:u64) -> i32 = "fclose"
+    fn folder(path:std.ffi.CStr,mode:i32) -> i32 = "g_mkdir_with_parents"
+    fn local(seconds:i64) -> u64 = "g_date_time_new_from_unix_local"
+    fn drop(date:u64) = "g_date_time_unref"
+    fn year(date:u64) -> i32 = "g_date_time_get_year"
+    fn month(date:u64) -> i32 = "g_date_time_get_month"
+    fn day(date:u64) -> i32 = "g_date_time_get_day_of_month"
+    fn hour(date:u64) -> i32 = "g_date_time_get_hour"
+    fn minute(date:u64) -> i32 = "g_date_time_get_minute"
+    fn second(date:u64) -> i32 = "g_date_time_get_second"
+    fn offset(date:u64) -> i64 = "g_date_time_get_utc_offset"
+}
+
+// Percentages are hundredths of a percent of the whole machine, sizes bytes and
+// rates bytes per second.
+@derive(Copy)
+priv struct Load {
+    cpu:u64 = 0
+    ram:u64 = 0
+    swap:u64 = 0
+    io:u64 = 0
+    net:u64 = 0
+    gpu:u64 = 0
+    vram:u64 = 0
+}
+
+priv struct Consumer {
+    kind:str
+    id:str
+    name:str
+    processes:u64 = 0
+    pid:u64 = 0
+    load:Load = Load {}
+    cpuPeak:u64 = 0
+}
+
+priv struct Record {
+    time:u64
+    seconds:u64
+    who:Consumer
+}
+
+// Samples of the current interval. Rates add up and are divided at the end,
+// memory keeps its highest value.
+priv struct Tally {
+    since:u64 = 0
+    last:u64 = 0
+    samples:u64 = 0
+    system:Consumer = Consumer { kind:"system",id:"system",name:"System" }
+    others:Map<str,Consumer> = Map.new()
+}
+
+priv fn usageHeader() -> str { "time,seconds,kind,name,id,processes,pid,cpu_percent,cpu_peak_percent,memory_bytes,swap_bytes,drive_bytes_per_second,network_bytes_per_second,gpu_percent,gpu_memory_bytes" }
+
+priv fn latest(v:Vec<u64>) -> u64 { if v.len() == 0 { 0 } else { v[v.len()-1] } }
+
+priv fn systemLoad(s:Sample) -> Load {
+    let out = Load { cpu:s.cpu*100 }
+    for m in s.meters {
+        if m.key == "ram" {
+            out.ram = m.composition.get_cloned(0) ?? 0
+        } else if m.key.starts_with("disk-") { out.io += latest(m.channels.lookup("Read") ?? [])+latest(m.channels.lookup("Write") ?? []) }
+        // Tunnels and bridges carry traffic that a physical interface repeats.
+        else if m.category == "Wired" || m.category == "Wireless" || m.category == "Other" { out.net += latest(m.graph)+latest(m.second) }
+        else if m.key.starts_with("card") {
+            out.gpu = std.num.max(out.gpu,latest(m.graph)*100)
+            out.vram += latest(m.channels.lookup("Memory") ?? [])
+        }
+    }
+    for r in s.processes { out.swap += r.swap }
+    out
+}
+
+priv fn rowLoad(r:Row,cores:u64) -> Load { Load { cpu:r.cpu*100/std.num.max(cores,1),ram:r.ram,swap:r.swap,io:r.io,net:r.net,gpu:r.gpu*100,vram:r.vram } }
+
+// Applications count with everything they started. Programs outside of any
+// application are grouped by name.
+priv fn consumers(s:Sample,cores:u64) -> Vec<Consumer> {
+    let out:Vec<Consumer> = []
+    let covered:Set<u64> = Set.new()
+    for app in appRows(s.apps,s.processes) {
+        for pid in app.pids { let _ = covered.insert(pid) }
+        out.push(Consumer { kind:"app",id:app.row.desktop.clone(),name:app.row.name.clone(),processes:app.row.processes,pid:number(at(at(app.row.members,0).split("-"),0)),load:rowLoad(app.row,cores) })
+    }
+    let groups:Map<str,Row> = Map.new()
+    let busiest:Map<str,u64> = Map.new()
+    for r in s.processes {
+        if covered.contains(r.pid) { continue }
+        let sum = groups.remove(r.name) ?? Row { id:"",name:r.name.clone() }
+        accumulate(mut sum,r)
+        sum.processes += 1
+        // The heaviest member stands for the group.
+        let weight = r.cpu*1099511627776+r.ram
+        if sum.pid == 0 || weight > (busiest.lookup(r.name) ?? 0) {
+            sum.pid = r.pid
+            busiest.insert(r.name.clone(),weight)
+        }
+        groups.insert(r.name.clone(),move sum)
+    }
+    for name in groups.keys_view() {
+        let r = groups.lookup(name) ?? Row { id:"",name:"" }
+        out.push(Consumer { kind:"process",id:name.clone(),name:name.clone(),processes:r.processes,pid:r.pid,load:rowLoad(r,cores) })
+    }
+    out
+}
+
+priv fn absorb(mut c:Consumer,now:Consumer) {
+    c.load.cpu += now.load.cpu
+    c.load.io += now.load.io
+    c.load.net += now.load.net
+    c.load.gpu += now.load.gpu
+    c.load.ram = std.num.max(c.load.ram,now.load.ram)
+    c.load.swap = std.num.max(c.load.swap,now.load.swap)
+    c.load.vram = std.num.max(c.load.vram,now.load.vram)
+    c.cpuPeak = std.num.max(c.cpuPeak,now.load.cpu)
+    c.processes = std.num.max(c.processes,now.processes)
+    if now.pid != 0 { c.pid = now.pid }
+}
+
+priv fn tally(mut t:Tally,system:Load,others:Vec<Consumer>,now:u64) {
+    if t.samples == 0 { t.since = now }
+    t.last = now
+    t.samples += 1
+    absorb(mut t.system,Consumer { kind:"system",id:"system",name:"System",load:system })
+    for c in others {
+        let key = "${c.kind}:${c.id}"
+        let sum = t.others.remove(key) ?? Consumer { kind:c.kind.clone(),id:c.id.clone(),name:c.name.clone() }
+        absorb(mut sum,c)
+        t.others.insert(key.clone(),move sum)
+    }
+}
+
+priv fn measure(l:Load,metric:u64) -> u64 { match metric { 0 => l.cpu, 1 => l.ram, 2 => l.io, 3 => l.net, 4 => l.gpu, _ => l.vram } }
+
+priv fn averaged(c:Consumer,samples:u64) -> Consumer {
+    let out = c.clone()
+    let n = std.num.max(samples,1)
+    out.load.cpu = c.load.cpu/n
+    out.load.io = c.load.io/n
+    out.load.net = c.load.net/n
+    out.load.gpu = c.load.gpu/n
+    out
+}
+
+// Ends the interval: the system first, then whoever is among the five heaviest
+// users of any resource.
+priv fn settle(t:Tally,seconds:u64) -> Vec<Record> {
+    let out:Vec<Record> = [Record { time:t.last,seconds:seconds,who:averaged(t.system,t.samples) }]
+    let all:Vec<Consumer> = []
+    for key in t.others.keys_view() { if t.others.lookup(key) is .Some(c) { all.push(averaged(c,t.samples)) } }
+    let chosen:Set<str> = Set.new()
+    for metric in 0..6 {
+        all.sort_by { a,b =>
+            let order = byNumber(measure(b.load,metric),measure(a.load,metric))
+            if order is .Equal { std.text.cmp(a.id,b.id) } else { order }
+        }
+        for i in 0..std.num.min(all.len(),5) {
+            if measure(all[i].load,metric) == 0 || !chosen.insert("${all[i].kind}:${all[i].id}") { continue }
+            out.push(Record { time:t.last,seconds:seconds,who:all[i].clone() })
+        }
+    }
+    out
+}
+
+// ---- CSV
+
+priv fn quoted(s:str) -> str {
+    let plain = s.replace("\n"," ").replace("\r"," ")
+    if plain.contains(",") || plain.contains("\"") { "\"${plain.replace("\"","\"\"")}\"" } else { plain }
+}
+
+priv fn hundredths(x:u64) -> str { "${x/100}.${two(x%100)}" }
+
+priv fn recordFields(r:Record) -> Vec<str> {
+    let l = r.who.load
+    ["${r.seconds}",r.who.kind.clone(),quoted(r.who.name),quoted(r.who.id),"${r.who.processes}","${r.who.pid}",hundredths(l.cpu),hundredths(r.who.cpuPeak),"${l.ram}","${l.swap}","${l.io}","${l.net}",hundredths(l.gpu),"${l.vram}"]
+}
+
+priv fn recordLine(r:Record,time:str) -> str { "$time,${std.text.join(recordFields(r),",")}\n" }
+
+priv fn csvFields(line:str) -> Vec<str> {
+    if !line.contains("\"") { return line.split(",") }
+    let out:Vec<str> = []
+    let pending = ""
+    let inside = false
+    for part in line.split(",") {
+        let quotes = part.split("\"").len()-1
+        if inside { pending.push(",$part") } else { pending = part.clone() }
+        if quotes%2 == 1 { inside = !inside }
+        if !inside {
+            out.push(if pending.len() >= 2 && pending.starts_with("\"") { pending[1..pending.len()-1].clone().replace("\"\"","\"") } else { pending.clone() })
+        }
+    }
+    out
+}
+
+priv fn parsePercent(s:str) -> u64 {
+    let parts = s.split(".")
+    n(parts,0)*100+(if parts.len() > 1 { number("${parts[1]}00"[0..2].clone()) } else { 0 })
+}
+
+priv fn parseRecord(line:str) -> Option<Record> {
+    let v = csvFields(line)
+    if v.len() != 15 || n(v,0) == 0 { return .None }
+    let load = Load { cpu:parsePercent(v[7]),ram:n(v,9),swap:n(v,10),io:n(v,11),net:n(v,12),gpu:parsePercent(v[13]),vram:n(v,14) }
+    .Some(Record { time:n(v,0),seconds:n(v,1),who:Consumer { kind:v[2].clone(),name:v[3].clone(),id:v[4].clone(),processes:n(v,5),pid:n(v,6),load:load,cpuPeak:parsePercent(v[8]) } })
+}
+
+// ---- time
+
+@derive(Copy)
+priv struct Moment { year:u64,month:u64,day:u64,hour:u64,minute:u64,second:u64,offset:i64 }
+
+priv fn moment(time:u64) -> Moment needs { Journal } {
+    let d = Journal.local(time.to_i64())
+    if d == 0 { return Moment { year:1970,month:1,day:1,hour:0,minute:0,second:0,offset:0 } }
+    let out = Moment { year:Journal.year(d).to_u64(),month:Journal.month(d).to_u64(),day:Journal.day(d).to_u64(),hour:Journal.hour(d).to_u64(),minute:Journal.minute(d).to_u64(),second:Journal.second(d).to_u64(),offset:Journal.offset(d)/60000000 }
+    Journal.drop(d)
+    out
+}
+
+priv fn dayName(m:Moment) -> str { "${m.year}-${two(m.month)}-${two(m.day)}" }
+priv fn clockName(m:Moment) -> str { "${two(m.hour)}:${two(m.minute)}" }
+
+// ISO 8601 with the offset, which spreadsheets and scripts both read.
+priv fn isoName(m:Moment) -> str {
+    let away = (if m.offset < 0 { 0-m.offset } else { m.offset }).to_u64()
+    "${dayName(m)}T${clockName(m)}:${two(m.second)}${if m.offset < 0 { "-" } else { "+" }}${two(away/60)}:${two(away%60)}"
+}
+
+// ---- files
+
+priv fn stateDir() -> str needs { std.sys.Env } {
+    let dir = std.sys.Env.var("XDG_STATE_HOME") ?? ""
+    if dir.starts_with("/") { return "$dir/blood-control/usage" }
+    let home = std.sys.Env.var("HOME") ?? ""
+    if home.starts_with("/") { "$home/.local/state/blood-control/usage" } else { "" }
+}
+
+priv fn isUsageFile(name:str) -> bool { name.len() == 20 && name.starts_with("usage-") && name.ends_with(".csv") && number(name[6..10].clone()) > 0 }
+
+priv fn usageFiles(dir:str) -> Vec<str> needs { std.sys.Fs } { if dir == "" { [] } else { [name.clone() for name in files(dir) if isUsageFile(name)] } }
+
+priv fn appendRecords(dir:str,records:Vec<Record>) -> bool needs { std.sys.Fs,Journal } {
+    if dir == "" || records.len() == 0 { return false }
+    let path = "$dir/usage-${dayName(moment(records[0].time))}.csv"
+    let text = if std.sys.Fs.exists(path) ?? false { "" } else { "${usageHeader()}\n" }
+    for r in records { text.push(recordLine(r,"${r.time}")) }
+    provide { std.mem.Arena } {
+        // The log tells what someone ran, so only they may read it.
+        let _ = Journal.folder(cstr(dir),448)
+        let file = Journal.open(cstr(path),c"a")
+        if file == 0 { return false }
+        let ok = Journal.put(cstr(text),file) >= 0
+        return Journal.close(file) == 0 && ok
+    }
+}
+
+priv fn pruneUsage(dir:str,now:u64,days:u64) needs { std.sys.Fs,Journal } {
+    let oldest = "usage-${dayName(moment(diff(now,days*86400)))}.csv"
+    for name in usageFiles(dir) { if std.text.cmp(name,oldest) is .Less { std.sys.Fs.remove("$dir/$name") ?? () } }
+}
+
+priv fn deleteUsage(dir:str) needs { std.sys.Fs } { for name in usageFiles(dir) { std.sys.Fs.remove("$dir/$name") ?? () } }
+
+priv fn loadUsage(dir:str,from:u64) -> Vec<Record> needs { std.sys.Fs,Journal } {
+    let out:Vec<Record> = []
+    let first = "usage-${dayName(moment(from))}.csv"
+    for name in usageFiles(dir) {
+        if std.text.cmp(name,first) is .Less { continue }
+        for line in (std.sys.Fs.read_text("$dir/$name") ?? "").lines() {
+            if parseRecord(line) is .Some(r) { if r.time >= from { out.push(r.clone()) } }
+        }
+    }
+    out
+}
+
+// ---- analysis
+
+priv struct Heavy {
+    who:Consumer
+    average:u64 = 0
+    peak:u64 = 0
+    peakTime:u64 = 0
+    total:u64 = 0
+    trace:Vec<u64> = []
+}
+
+priv struct Spike {
+    time:u64
+    value:u64
+    culprit:str = ""
+    share:u64 = 0
+}
+
+priv struct Report {
+    from:u64 = 0
+    until:u64 = 0
+    seconds:u64 = 0
+    average:u64 = 0
+    peak:u64 = 0
+    trace:Vec<u64> = []
+    heavy:Vec<Heavy> = []
+    spikes:Vec<Spike> = []
+}
+
+// An entry describes the whole interval before it, so it counts towards every
+// part of the chart that the interval touches.
+priv fn spread(mut trace:Vec<u64>,r:Record,value:u64,from:u64,width:u64) {
+    let start = std.num.max(std.num.max(diff(r.time,r.seconds),from),1)
+    let end = std.num.max(r.time,start+1)
+    let slot = (start-from)/width
+    while slot < trace.len() && from+slot*width < end {
+        let left = std.num.max(start,from+slot*width)
+        let right = std.num.min(end,from+(slot+1)*width)
+        trace[slot] += value*diff(right,left)
+        slot += 1
+    }
+}
+
+priv fn report(records:Vec<Record>,metric:u64,from:u64,until:u64,buckets:u64) -> Report {
+    let out = Report { from:from,until:until }
+    let width = std.num.max((until-from+buckets-1)/buckets,1)
+    let covered:Vec<u64> = []
+    for _ in 0..buckets {
+        covered.push(0)
+        out.trace.push(0)
+    }
+    let index:Map<str,u64> = Map.new()
+    let sum:u64 = 0
+    for r in records {
+        if r.time < from || r.time > until { continue }
+        let value = measure(r.who.load,metric)
+        if r.who.kind == "system" {
+            out.seconds += r.seconds
+            sum += value*r.seconds
+            spread(mut covered,r,1,from,width)
+            spread(mut out.trace,r,value,from,width)
+            out.peak = std.num.max(out.peak,value)
+            out.spikes.push(Spike { time:r.time,value:value })
+            continue
+        }
+        if value == 0 { continue }
+        let key = "${r.who.kind}:${r.who.id}"
+        let i = index.lookup(key) ?? out.heavy.len()
+        if i == out.heavy.len() {
+            index.insert(key.clone(),i)
+            let blank:Vec<u64> = []
+            for _ in 0..buckets { blank.push(0) }
+            out.heavy.push(Heavy { who:r.who.clone(),trace:move blank })
+        }
+        out.heavy[i].total += value*r.seconds
+        spread(mut out.heavy[i].trace,r,value,from,width)
+        if value > out.heavy[i].peak {
+            out.heavy[i].peak = value
+            out.heavy[i].peakTime = r.time
+        }
+        out.heavy[i].who.name = r.who.name.clone()
+        out.heavy[i].who.pid = r.who.pid
+    }
+    let time = std.num.max(out.seconds,1)
+    out.average = sum/time
+    for i in 0..buckets { out.trace[i] = out.trace[i]/std.num.max(covered[i],1) }
+    for h in mut out.heavy {
+        h.average = h.total/time
+        for i in 0..buckets { h.trace[i] = h.trace[i]/std.num.max(covered[i],1) }
+    }
+    out.heavy.sort_by { a,b => if a.total == b.total { std.text.cmp(a.who.id,b.who.id) } else { byNumber(b.total,a.total) } }
+    out.spikes = spikes(out.spikes,records,metric,std.num.max((until-from)/24,1))
+    out
+}
+
+// The five highest intervals, far enough apart to be separate events, each
+// with whoever used the most at that moment.
+priv fn spikes(all:Vec<Spike>,records:Vec<Record>,metric:u64,apart:u64) -> Vec<Spike> {
+    let ranked = all.clone()
+    ranked.sort_by { a,b => if a.value == b.value { byNumber(a.time,b.time) } else { byNumber(b.value,a.value) } }
+    let out:Vec<Spike> = []
+    for s in ranked {
+        if s.value == 0 || out.len() == 5 { break }
+        let near = false
+        for o in out { if diff(o.time,s.time)+diff(s.time,o.time) < apart { near = true } }
+        if !near { out.push(s.clone()) }
+    }
+    for r in records {
+        if r.who.kind == "system" { continue }
+        for s in mut out {
+            let value = measure(r.who.load,metric)
+            if r.time == s.time && value > s.share {
+                s.share = value
+                s.culprit = r.who.name.clone()
+            }
+        }
+    }
+    out
+}
+
+// ---- export
+
+priv fn jsonText(s:str) -> str { std.json.encode<str>(s) }
+
+priv fn recordJson(r:Record,time:str) -> str {
+    let l = r.who.load
+    "{\"time\":${jsonText(time)},\"seconds\":${r.seconds},\"kind\":${jsonText(r.who.kind)},\"name\":${jsonText(r.who.name)},\"id\":${jsonText(r.who.id)},\"processes\":${r.who.processes},\"pid\":${if r.who.pid == 0 { "null" } else { "${r.who.pid}" }},\"cpu_percent\":${hundredths(l.cpu)},\"cpu_peak_percent\":${hundredths(r.who.cpuPeak)},\"memory_bytes\":${l.ram},\"swap_bytes\":${l.swap},\"drive_bytes_per_second\":${l.io},\"network_bytes_per_second\":${l.net},\"gpu_percent\":${hundredths(l.gpu)},\"gpu_memory_bytes\":${l.vram}}"
+}
+
+// Returns the number of records written, or nothing when the file could not be
+// written completely.
+priv fn exportUsage(dir:str,from:u64,path:str,json:bool) -> Option<u64> needs { std.sys.Fs,Journal } {
+    let records = loadUsage(dir,from)
+    provide { std.mem.Arena } {
+        let file = Journal.open(cstr(path),c"w")
+        if file == 0 { return .None }
+        let ok = Journal.put(if json { c"[\n" } else { cstr("${usageHeader()}\n") },file) >= 0
+        let time:u64 = 0
+        let name = ""
+        for i in 0..records.len() {
+            let r = records[i]
+            if r.time != time {
+                time = r.time
+                name = isoName(moment(time))
+            }
+            provide { std.mem.Arena } {
+                let line = if json { "${recordJson(r,name)}${if i+1 < records.len() { "," } else { "" }}\n" } else { recordLine(r,name) }
+                ok = Journal.put(cstr(line),file) >= 0 && ok
+            }
+        }
+        if json { ok = Journal.put(c"]\n",file) >= 0 && ok }
+        ok = Journal.close(file) == 0 && ok
+        return if ok { .Some(records.len()) } else { .None }
+    }
+}
