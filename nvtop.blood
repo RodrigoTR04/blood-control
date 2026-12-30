@@ -2,7 +2,10 @@ namespace control
 
 // All addresses belong to the pinned NVTOP build. layout.h checks every field
 // against its public header. Only owned values cross into the sampling task.
-priv extern service Nv {
+// NVTOP keeps global state, so only one thread may use it at a time. The main
+// thread reads it before the sampling worker starts and closes it after the
+// worker ended. In between it belongs to the worker.
+priv shareable extern service Nv {
     fn alloc(n:u64) -> u64 = "g_malloc0"
     fn free(p:u64) = "g_free"
     fn amd() = "init_extract_gpuinfo_amdgpu"

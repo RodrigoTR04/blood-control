@@ -36,8 +36,7 @@ priv fn tryEject(win:u64,toasts:u64,m:Meter,s:Sample,old:EjectDialog) -> EjectDi
     scope {
         let worker = fork { ejectDisk(meter) }
         while !std.tasks.Task.is_finished(worker) {
-            while Gtk.iterate(0,0) != 0 {}
-            Gtk.sleep(5000)
+            rest()
         }
         result = std.tasks.Task.join_ok(move worker)
     }

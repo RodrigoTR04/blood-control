@@ -300,6 +300,10 @@ priv extern service Gtk {
     fn init() = "adw_init"
     fn iterate(ctx:u64,block:i32) -> i32 = "g_main_context_iteration"
     fn sleep(us:u64) = "g_usleep"
+    @c_symbol("control_tick")
+    fn onTick() -> std.ffi.CFn<fn(u64) -> i32>
+    fn every(priority:i32,ms:u32,cb:std.ffi.CFn<fn(u64) -> i32>,data:u64,free:u64) -> u32 = "g_timeout_add_full"
+    fn stopSource(id:u32) -> i32 = "g_source_remove"
     fn sensitive(w:u64,on:i32) = "gtk_widget_set_sensitive"
     fn launch(command:std.ffi.CStr,error:u64) -> i32 = "g_spawn_command_line_async"
     fn dimensions(w:u64,mut x:i32,mut y:i32) = "gtk_window_get_default_size"
@@ -374,6 +378,19 @@ priv fn label(t:str,style:str) -> u64 needs { Gtk,std.mem.Arena } {
     Gtk.align(w,0.0)
     if style != "" { Gtk.style(w,cstr(style)) }
     w
+}
+
+// GTK draws at the pace of the display while this waits. A timer started with
+// Gtk.every marks when the application's own work is due again.
+priv fn rest() needs { Gtk } {
+    let clock = Gtk.display()
+    while event(clock,c"tick") == 0 { let _ = Gtk.iterate(0,1) }
+}
+
+@c_fn("control_tick")
+pub fn control_tick(clock:u64) -> i32 {
+    provide { Gtk } { Gtk.store(clock,c"tick",1) }
+    1
 }
 
 // Buttons record a click on themselves. The main loop consumes it with pop.

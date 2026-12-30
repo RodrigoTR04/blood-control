@@ -461,15 +461,49 @@ priv fn present(mut t:Table,move rows:Vec<Row>,s:Sample) needs { Gtk,std.mem.Are
         let _ = t.signatures.pop() ?? ""
         Gtk.dropAt(t.model,t.signatures.len().to_u32())
     }
-    while t.signatures.len() < t.items.len() {
+    paintRows(mut t,0,s)
+    extend(mut t,s)
+    selectRow(t)
+}
+
+// GTK creates widgets for the first 200 rows, visible or not. That takes too
+// long for a single frame, so a list starts with about a screenful and then
+// grows by a few rows at a time.
+priv fn growth(have:u64,want:u64,needed:u64) -> u64 {
+    if have >= 200 { return want }
+    std.num.min(want,std.num.max(if have == 0 { 24 } else { have+4 },needed))
+}
+
+test "long lists grow in steps up to the selected row" {
+    assert growth(0,488,0) == 24
+    assert growth(0,5,0) == 5
+    assert growth(24,488,0) == 28
+    assert growth(16,488,40) == 40
+    assert growth(200,488,0) == 488
+    assert growth(488,488,0) == 488
+}
+
+// Adds the next rows. Returns false when the list was complete already.
+priv fn extend(mut t:Table,s:Sample) -> bool needs { Gtk,std.mem.Arena } {
+    let from = t.signatures.len()
+    if from >= t.items.len() { return false }
+    let needed:u64 = 0
+    if t.selected != "" {
+        for i in from..t.items.len() { if rowKey(t.items[i]) == t.selected { needed = i+1 } }
+    }
+    let end = growth(from,t.items.len(),needed)
+    while t.signatures.len() < end {
         Gtk.push(t.model,c"")
         t.signatures.push("")
     }
+    paintRows(mut t,from,s)
+    true
+}
+
+priv fn paintRows(mut t:Table,from:u64,s:Sample) needs { Gtk,std.mem.Arena } {
     let cores = if s.meters.len() > 0 { s.meters[0].cores.len() } else { 1 }
-    let chosen = std.u32.MAX
-    for i in 0..t.items.len() {
+    for i in from..t.signatures.len() {
         let r = t.items[i]
-        if t.selected != "" && rowKey(r) == t.selected { chosen = i.to_u32() }
         let values = rowText(r,s.options,cores)
         let dim:u64 = 0
         if s.options.muted { for j in 1..10 { if values[j] == "0%" || values[j].starts_with("0 ") { dim += 1 << j } } }
@@ -479,7 +513,8 @@ priv fn present(mut t:Table,move rows:Vec<Row>,s:Sample) needs { Gtk,std.mem.Are
         let kind:u64 = if r.section { 1 } else if gicon != 0 { 2 } else if t.service && r.pid == 0 { 3+serviceState(r) } else if r.pid == 0 { 7 } else { 0 }
         let fold:u64 = if !r.branch { 0 } else if r.open { 2 } else { 1 }
         let text = std.text.join(values,"\t")
-        let signature = "$text\t$dim $kind $gicon $fold ${r.depth} ${r.background}"
+        let look = "$kind $gicon $fold ${r.depth} ${r.background}"
+        let signature = "$text\t$dim\t$look"
         if signature == t.signatures[i] { continue }
         let item = Gtk.item(t.model,i.to_u32())
         Gtk.storeOwned(item,c"text",Gtk.duplicate(cstr(text)),Gtk.onFree().raw())
@@ -489,12 +524,25 @@ priv fn present(mut t:Table,move rows:Vec<Row>,s:Sample) needs { Gtk,std.mem.Are
         Gtk.store(item,c"fold",fold)
         Gtk.store(item,c"depth",r.depth)
         Gtk.store(item,c"away",if r.background { 1 } else { 0 })
+        // Most updates change one or two numbers of a row.
+        let old = t.signatures[i].split("\t")
+        let count = values.len()
+        let restyled = old.len() != count+2 || old[count] != "$dim"
+        let relooked = old.len() != count+2 || old[count+1] != look
         for j in 0..t.columns.len() {
+            if !(if j == 0 { relooked } else { restyled }) && old[j] == values[j] { continue }
             let cell = Gtk.fetch(item,cellKey(j))
             if cell != 0 { paintCell(cell,item,j) }
         }
         Gtk.release(item)
         t.signatures[i] = signature.clone()
+    }
+}
+
+priv fn selectRow(t:Table) needs { Gtk } {
+    let chosen = std.u32.MAX
+    if t.selected != "" {
+        for i in 0..t.signatures.len() { if rowKey(t.items[i]) == t.selected { chosen = i.to_u32() } }
     }
     if Gtk.chosen(t.selection) != chosen { Gtk.choose(t.selection,chosen) }
 }
@@ -621,8 +669,7 @@ priv fn consequence(verb:str,r:Row) -> str {
 // Keeps the window alive while a task runs.
 priv fn pump(task:std.tasks.Task<str,std.tasks.NoError>) needs { Gtk } {
     while !std.tasks.Task.is_finished(task) {
-        while Gtk.iterate(0,0) != 0 {}
-        Gtk.sleep(5000)
+        rest()
     }
 }
 

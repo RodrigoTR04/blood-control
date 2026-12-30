@@ -58,7 +58,9 @@ priv fn aboutApp(win:u64) needs { Gtk } {
     Gtk.dialogShow(d,win)
 }
 
-priv fn systemInfo(win:u64,s:Sample) needs { std.sys.Env,Gtk,std.mem.Arena,std.sys.Fs,std.sys.Process } {
+// Asks several programs for their version, which can take seconds, so a worker
+// does it once after the start.
+priv fn systemDetails(desktop:str,session:str,vt:str) -> str needs { std.sys.Fs,std.sys.Process } {
     let release = read("/etc/os-release")
     let text = "#Operating System"
     fact(mut text,"Name",field(release,"PRETTY_NAME=").replace("\"",""))
@@ -66,7 +68,12 @@ priv fn systemInfo(win:u64,s:Sample) needs { std.sys.Env,Gtk,std.mem.Arena,std.s
     fact(mut text,"Kernel Version",read("/proc/sys/kernel/version"))
     fact(mut text,"Architecture",command("uname",["-m"]))
     fact(mut text,"Host name",read("/proc/sys/kernel/hostname"))
-    text.push(desktopInfo())
+    text.push(desktopInfo(desktop,session,vt))
+    text
+}
+
+priv fn systemInfo(win:u64,s:Sample,details:str) needs { Gtk,std.mem.Arena,std.sys.Fs } {
+    let text = details.clone()
     let hardware = ""
     fact(mut hardware,"Model","${read("/sys/class/dmi/id/sys_vendor")} ${read("/sys/class/dmi/id/product_name")}".trim())
     fact(mut hardware,"Firmware",read("/sys/class/dmi/id/bios_version"))

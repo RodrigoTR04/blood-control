@@ -91,9 +91,11 @@ priv struct UnitRequest {
     reload:bool = false
 }
 
-priv fn sampler(jobs:std.sync.Channel<Sample>,done:std.sync.Channel<Sample>) needs { std.sys.Fs,std.sys.Process,std.sys.Clock,Linux,Streams } {
+// Reading the graphics devices alone takes about 50 ms, so it happens here too.
+priv fn sampler(jobs:std.sync.Channel<Sample>,done:std.sync.Channel<Sample>,nv:u64) needs { Nv,std.Unsafe, std.sys.Fs,std.sys.Process,std.sys.Clock,Linux,Streams } {
     while true {
         let s = jobs.recv() catch { std.sync.ChannelClosed { .. } => { return } }
+        s.graphics = nvRead(nv)
         refresh(mut s)
         if done.send(move s) is .Err(_) { return }
     }
@@ -249,15 +251,23 @@ priv fn desktop(mut s:Sample,nv:u64) needs { Nv,std.Unsafe,std.tasks.Tasks,Gtk,L
     let sampled:std.sync.Channel<Sample> = std.sync.Channel.new(1)
     let requests:std.sync.Channel<UnitRequest> = std.sync.Channel.new(1)
     let listed:std.sync.Channel<UnitSample> = std.sync.Channel.new(1)
+    let described:std.sync.Channel<str> = std.sync.Channel.new(1)
+    let details = ""
+    let currentDesktop = std.sys.Env.var("XDG_CURRENT_DESKTOP") ?? ""
+    let sessionType = std.sys.Env.var("XDG_SESSION_TYPE") ?? ""
+    let terminal = std.sys.Env.var("XDG_VTNR") ?? ""
+    let inform = false
     let analyses:std.sync.Channel<UsageJob> = std.sync.Channel.new(1)
     let analysed:std.sync.Channel<UsageResult> = std.sync.Channel.new(1)
     scope {
+        let detailWorker = fork { let _ = described.try_send(systemDetails(currentDesktop,sessionType,terminal)) }
         let analysisWorker = fork { analyst(analyses,analysed) }
-        let sampleWorker = fork { sampler(samples,sampled) }
+        let sampleWorker = fork { sampler(samples,sampled,nv) }
         let listWorker = fork { lister(requests,listed,systemd) }
+        // The priority of drawing, so that neither can hold up the other.
+        let ticking = Gtk.every(120,16,Gtk.onTick(),Gtk.display(),0)
         while Gtk.visible(win) != 0 {
             provide { std.mem.Arena } {
-                while Gtk.iterate(0,0) != 0 {}
                 let page = shownPage(views,panes)
                 let code = event(win,c"shortcut")
                 if Gtk.openDialog(win) != 0 && code != 2 { code = 0 }
@@ -280,7 +290,7 @@ priv fn desktop(mut s:Sample,nv:u64) needs { Nv,std.Unsafe,std.tasks.Tasks,Gtk,L
                     2 => { break }
                     3 => { Gtk.dialogShow(panel.win,win) }
                     4 => { help(win) }
-                    8 => { systemInfo(win,s) }
+                    8 => { inform = true }
                     9 => { invert(sidebar) }
                     28 => { Gtk.uri(win,c"https://gitlab.com/mission-center-devs/mission-center/-/wikis/Home",0) }
                     29 => { Gtk.dialogShow(onboarding.win,win) }
@@ -294,7 +304,12 @@ priv fn desktop(mut s:Sample,nv:u64) needs { Nv,std.Unsafe,std.tasks.Tasks,Gtk,L
                     compact = false
                 }
                 if code == 11 { compact = !compact }
-                if pop(about) { systemInfo(win,s) }
+                if pop(about) { inform = true }
+                if details == "" && described.try_recv() is .Ok(text) { details = text.clone() }
+                if inform && details != "" {
+                    systemInfo(win,s,details)
+                    inform = false
+                }
                 if pop(p.expandWindow) { compact = false }
                 if pop(logPage.open) { Gtk.dialogShow(logView.win,win) }
                 if pop(logPage.remove) { confirm(win,logView.win,"Delete the usage log?","Everything recorded so far is removed. Exported files are kept.","Delete") }
@@ -409,7 +424,6 @@ priv fn desktop(mut s:Sample,nv:u64) needs { Nv,std.Unsafe,std.tasks.Tasks,Gtk,L
                         s.partial = ""
                         renew = false
                     }
-                    s.graphics = nvRead(nv)
                     if samples.try_send(s.clone()) is .Ok(_) { sampling = true }
                     force = false
                 }
@@ -496,6 +510,7 @@ priv fn desktop(mut s:Sample,nv:u64) needs { Nv,std.Unsafe,std.tasks.Tasks,Gtk,L
                         updateServices(mut svcView,units,s)
                         previousTable = key.clone()
                     }
+                    let _ = extend(mut svcView,s)
                     if interact(mut svcView,win,toasts,code) {
                         lastFiles = 0
                         lastUnits = 0
@@ -510,19 +525,23 @@ priv fn desktop(mut s:Sample,nv:u64) needs { Nv,std.Unsafe,std.tasks.Tasks,Gtk,L
                         updateTasks(mut tasksView,s)
                         previousTable = key.clone()
                     }
+                    let _ = extend(mut tasksView,s)
                     if interact(mut tasksView,win,toasts,code) { force = true }
                 }
             }
-            Gtk.sleep(15000)
+            rest()
         }
+        let _ = Gtk.stopSource(ticking)
         visible(win,false)
         std.sync.Channel.close(samples)
         std.sync.Channel.close(requests)
         std.sync.Channel.close(analyses)
+        std.tasks.Task.join_ok(move detailWorker)
         std.tasks.Task.join_ok(move sampleWorker)
         std.tasks.Task.join_ok(move listWorker)
         std.tasks.Task.join_ok(move analysisWorker)
     }
+    std.sync.Channel.release(move described)
     std.sync.Channel.release(move samples)
     std.sync.Channel.release(move sampled)
     std.sync.Channel.release(move requests)
