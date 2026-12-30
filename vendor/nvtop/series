@@ -1,0 +1,13 @@
+patches/nvtop-amdgpu-h.patch
+patches/nvtop-amdgpu_drm-h.patch
+patches/nvtop-dont-add-gtt-amd-integrated.patch
+patches/nvtop-constructors.patch
+patches/nvtop-dont-require-ncurses.patch
+patches/nvtop-i915-drm-query.patch
+patches/nvtop-kcmp-h.patch
+patches/nvtop-msm_drm-h.patch
+patches/nvtop-no-drmGetDevices2.patch
+patches/nvtop-xf86drm-h.patch
+patches/nvtop-msm-utils-array-size.patch
+patches/nvtop-amdgpu-sysfs-pcie-link.patch
+patches/nvtop-intel-include-common.patch

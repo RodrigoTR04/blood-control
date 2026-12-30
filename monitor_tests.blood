@@ -1,0 +1,89 @@
+namespace control
+
+test "rates use elapsed milliseconds and tolerate resets" {
+    let s = Sample { elapsed:500 }
+    assert rate(mut s,"net",200) == 0
+    assert rate(mut s,"net",1200) == 2000
+    assert rate(mut s,"net",2) == 0
+    assert rate(mut s,"net",7) == 10
+}
+
+test "binary units keep one fractional digit" {
+    assert size(1023) == "1023 B"
+    assert size(1536) == "1.5 KiB"
+    assert size(1073741824) == "1.0 GiB"
+}
+
+test "process comm may contain spaces and parentheses" {
+    let r = parseStat("55 (one ) two) S 42 0 0 0 0 0 0 0 0 0 50 7 0 0 20 3 4 0 123 8000 2",4096)
+    assert r.name == "one ) two"
+    assert r.id == "55-123"
+    assert r.threads == 4
+    assert r.parent == 42
+    assert r.ram == 8192
+    assert r.cpu == 57
+    assert parseStat("55 (gone)",4096).pid == 0
+}
+
+test "tree keeps children and handles missing parents and cycles" {
+    let a = Row { id:"a",name:"child",pid:2,parent:1 }
+    let b = Row { id:"b",name:"root",pid:1,parent:0 }
+    let c = Row { id:"c",name:"orphan",pid:3,parent:99 }
+    let d = Row { id:"d",name:"cycle",pid:4,parent:4 }
+    let viewRows = tree([a,b,c,d])
+    assert viewRows.len() == 4
+    assert viewRows[0].pid == 1
+    assert viewRows[1].pid == 2
+    assert viewRows[1].depth == 1 && viewRows[0].branch
+}
+
+test "GPU metrics use independent utilization and memory counters" {
+    let s = Sample {}
+    assert !nvidia(mut s,"card0","Error")
+    assert nvidia(mut s,"card0","Test GPU, 15, 1024, 4096, 65, 84.5, 3, 4")
+    assert s.meters[0].graph[0] == 15
+    assert s.meters[0].second[0] == 25
+    assert s.meters[0].stats.contains("84.5 W")
+}
+
+test "histories stay bounded and follow a device across list reordering" {
+    let h:Vec<u64> = []
+    for i in 0..120 { history(mut h,i,60) }
+    assert h.len() == 60
+    assert h[0] == 60
+    let s = Sample {}
+    let m = Meter { key:"x",title:"",model:"",label:"",subtitle:"",stats:"",color:"#123456",limit:0 }
+    record(mut s,m.clone(),100,200)
+    s.previous = std.mem.take(mut s.meters)
+    let other = m.clone()
+    other.key = "y"
+    record(mut s,move other,0,0)
+    record(mut s,m.clone(),300,10)
+    assert s.meters[1].limit == 300
+    assert s.meters[1].graph[0] == 100
+    assert s.meters[0].graph.len() == 1
+    assert ordinate(50,100,100) == 50.0
+    assert ordinate(101,100,100) == 0.0
+}
+
+test "memory available and swap are separate" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/proc")?
+        std.sys.write_text("/proc/meminfo","MemTotal: 1000 kB\nMemAvailable: 250 kB\nSwapTotal: 200 kB\nSwapFree: 100 kB\n")?
+        let s = Sample {}
+        memory(mut s)
+        assert s.memory == 75
+        assert s.meters[0].second[0] == 50
+    }
+}
+
+test "services parse loaded units and OpenRC status lines" {
+    let rows = parseServices("sshd.service loaded active running Secure Shell\nfoo.target loaded active active Other",true)
+    assert rows.len() == 1
+    assert rows[0].name == "sshd.service"
+    assert rows[0].state == "active"
+    assert rows[0].detail.contains("Secure Shell")
+    let rc = parseServices("Runlevel: default\n    dbus      [ started ]",false)
+    assert rc.len() == 1
+    assert rc[0].state == "[ started ]"
+}

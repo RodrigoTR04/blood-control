@@ -1,0 +1,257 @@
+namespace control
+
+// D-Bus access through busctl's JSON output. Properties flatten to
+// "Interface.Name" with the interface's last component, and arrays join their
+// elements with commas.
+priv fn busCall(user:bool,args:Vec<str>) -> str needs { std.sys.Process } {
+    let full:Vec<str> = [if user { "--user" } else { "--system" },"--json=short","--timeout=5","call"]
+    for a in args { full.push(a.clone()) }
+    let out = runCommand("busctl",full,8000000000)
+    if out.starts_with("{") { out } else { "" }
+}
+
+priv fn scalar(c:std.json.Cursor) -> str fails { std.json.Bad } {
+    match c.kind()? {
+        .Str => c.as_str()?
+        .Array => {
+            let parts:Vec<str> = []
+            let it = c
+            while true {
+                match it.next_elem()? {
+                    .Some(e) => { parts.push(scalar(e)?) }
+                    .None => { break }
+                }
+            }
+            std.text.join(parts,",")
+        }
+        .Object => { if c.get_field("data")? is .Some(inner) { scalar(inner)? } else { "" } }
+        _ => std.text.from_utf8_slice(c.raw()?) ?? ""
+    }
+}
+
+priv fn properties(c:std.json.Cursor,prefix:str,mut out:Map<str,str>) fails { std.json.Bad } {
+    let it = c
+    while true {
+        match it.next_field()? {
+            .Some(f) => { out.insert("$prefix${f.key_str()?}",scalar(f.value)?) }
+            .None => { return }
+        }
+    }
+}
+
+// a{sv} replies: one flat property map.
+priv fn propertyReply(json:str) -> Map<str,str> {
+    let out:Map<str,str> = Map.new()
+    if json == "" { return out }
+    try {
+        let source = std.bytes.of_str(json)
+        let c = std.json.Cursor.new(source.view_of())
+        properties(c.field("data")?.index(0)?,"",mut out)?
+    } catch { std.json.Bad => { return Map.new() } }
+    out
+}
+
+// GetManagedObjects replies: object path to flat properties.
+priv fn objectReply(json:str) -> Map<str,Map<str,str>> {
+    let out:Map<str,Map<str,str>> = Map.new()
+    if json == "" { return out }
+    try {
+        let source = std.bytes.of_str(json)
+        let c = std.json.Cursor.new(source.view_of())
+        let objects = c.field("data")?.index(0)?
+        while true {
+            match objects.next_field()? {
+                .None => { break }
+                .Some(object) => {
+                    let all:Map<str,str> = Map.new()
+                    let interfaces = object.value
+                    while true {
+                        match interfaces.next_field()? {
+                            .None => { break }
+                            .Some(face) => {
+                                let parts = face.key_str()?.split(".")
+                                let name = at(parts,parts.len()-1)
+                                all.insert("$name.","")
+                                properties(face.value,"$name.",mut all)?
+                            }
+                        }
+                    }
+                    out.insert(object.key_str()?,move all)
+                }
+            }
+        }
+    } catch { std.json.Bad => { return Map.new() } }
+    out
+}
+
+priv fn prop(m:Map<str,str>,key:str) -> str { m.lookup(key) ?? "" }
+priv fn real(s:str) -> f64 { std.num.parse_f64(s) ?? 0.0 }
+priv fn milli(s:str) -> u64 { (std.num.max(real(s),0.0)*1000.0+0.5).to_u64() }
+
+// Byte arrays arrive as decimal numbers, with a trailing NUL.
+priv fn byteText(list:str) -> str {
+    let bytes:Vec<u8> = []
+    for part in list.split(",") {
+        let b = number(part)
+        if part != "" && b > 0 && b < 256 { bytes.push(b.to_u8()) }
+    }
+    std.text.from_utf8(bytes) ?? ""
+}
+
+priv fn managedObjects(service:str,path:str) -> Map<str,Map<str,str>> needs { std.sys.Process } {
+    objectReply(busCall(false,[service.clone(),path.clone(),"org.freedesktop.DBus.ObjectManager","GetManagedObjects"]))
+}
+
+// What the system services know about the hardware. Refreshed less often than
+// the counters, because every service has to assemble the reply.
+priv struct Registry {
+    stamp:u64 = 0
+    disks:Map<str,Map<str,str>> = Map.new()
+    networks:Map<str,Map<str,str>> = Map.new()
+    batteries:Vec<Map<str,str>> = []
+    virtual:str = ""
+}
+
+priv fn registry(mut s:Sample) needs { std.sys.Process } {
+    if s.registry.stamp != 0 && diff(s.stamp,s.registry.stamp) < 5000 { return }
+    let first = s.registry.stamp == 0
+    s.registry.stamp = s.stamp
+    if first {
+        s.registry.virtual = prop(propertyReply(busCall(false,["org.freedesktop.systemd1","/org/freedesktop/systemd1","org.freedesktop.DBus.Properties","GetAll","s","org.freedesktop.systemd1.Manager"])),"Virtualization")
+    }
+    s.registry.disks = driveRegistry(managedObjects("org.freedesktop.UDisks2","/org/freedesktop/UDisks2"))
+    s.registry.networks = networkRegistry(managedObjects("org.freedesktop.NetworkManager","/org/freedesktop"))
+    let packs:Vec<Map<str,str>> = []
+    let devices = busCall(false,["org.freedesktop.UPower","/org/freedesktop/UPower","org.freedesktop.UPower","EnumerateDevices"])
+    for part in devices.split("\"") {
+        if !part.starts_with("/org/freedesktop/UPower/devices/") || part.contains("line_power") { continue }
+        packs.push(propertyReply(busCall(false,["org.freedesktop.UPower",part.clone(),"org.freedesktop.DBus.Properties","GetAll","s","org.freedesktop.UPower.Device"])))
+    }
+    s.registry.batteries = move packs
+}
+
+// Joins each block device with its drive, keyed by kernel name.
+priv fn driveRegistry(objects:Map<str,Map<str,str>>) -> Map<str,Map<str,str>> {
+    let out:Map<str,Map<str,str>> = Map.new()
+    for path in objects.keys_view() {
+        let block = objects.lookup(path) ?? Map.new()
+        let drive = prop(block,"Block.Drive")
+        if drive == "" || drive == "/" || block.contains("Partition.") { continue }
+        let joined = objects.lookup(drive) ?? Map.new()
+        joined.insert("path",drive.clone())
+        out.insert(byteText(prop(block,"Block.Device")).replace("/dev/",""),move joined)
+    }
+    out
+}
+
+priv fn networkRegistry(objects:Map<str,Map<str,str>>) -> Map<str,Map<str,str>> {
+    let out:Map<str,Map<str,str>> = Map.new()
+    for path in objects.keys_view() {
+        let device = objects.lookup(path) ?? Map.new()
+        let id = prop(device,"Device.Interface")
+        if id == "" { continue }
+        let point = objects.lookup(prop(device,"Wireless.ActiveAccessPoint")) ?? Map.new()
+        for k in point.keys_view() { device.insert(k.clone(),prop(point,k)) }
+        out.insert(id.clone(),move device)
+    }
+    out
+}
+
+priv fn driveKind(id:str,drive:Map<str,str>,rotational:str,card:str) -> str {
+    if id.starts_with("nvme") { return "NVMe" }
+    if id.starts_with("mmc") { return if card == "MMC" { "eMMC" } else { "SD" } }
+    if id.starts_with("fd") { return "Floppy" }
+    if id.starts_with("sr") { return "Optical" }
+    let media = prop(drive,"Drive.Media")
+    if media == "thumb" { return "Thumb Drive" }
+    if media.starts_with("flash") { return "SD" }
+    if drive.contains("Drive.RotationRate") { return if prop(drive,"Drive.RotationRate") == "0" { "SSD" } else { "HDD" } }
+    if rotational == "1" { "HDD" } else { "SSD" }
+}
+
+// NetworkManager device types and states, with interface names as fallback.
+priv fn networkKind(id:str,device:Map<str,str>,tun:str) -> str {
+    let named = if id.starts_with("bn") { "Bluetooth" }
+        else if id.starts_with("br") || id.starts_with("virbr") { "Bridge" }
+        else if id.starts_with("docker") { "Docker" }
+        else if id.starts_with("eth") || id.starts_with("en") { "Wired" }
+        else if id.starts_with("ib") { "InfiniBand" }
+        else if id.starts_with("mp") { "Multipass" }
+        else if id.starts_with("veth") { "Virtual" }
+        else if id.starts_with("vpn") || id.starts_with("wg") { "VPN" }
+        else if id.starts_with("wl") || id.starts_with("ww") { "Wireless" }
+        else { "Other" }
+    match prop(device,"Device.DeviceType") {
+        "1" => "Wired"
+        "2" => "Wireless"
+        "5" => "Bluetooth"
+        "8" => "WWAN"
+        "9" => "InfiniBand"
+        "13" => if named == "Docker" || named == "Multipass" { named.clone() } else { "Bridge" }
+        "16" => if named != "Other" { named.clone() } else if hex(tun) & 2 != 0 { "Virtual" } else if hex(tun) & 1 != 0 { "VPN" } else { named.clone() }
+        "18" => "Virtual"
+        "19" => "Virtual"
+        "20" => "Virtual"
+        "22" => "Virtual"
+        "34" => "Virtual"
+        "29" => "VPN"
+        _ => if named == "Other" && (hex(tun) & 1) != 0 { "VPN" } else { named.clone() }
+    }
+}
+
+priv fn hex(s:str) -> u64 {
+    let digits = std.text.lower(s.replace("0x",""))
+    let value:u64 = 0
+    for i in 0..std.num.min(digits.len(),15) {
+        let b = digits.byte(i).to_u64()
+        if b >= 48 && b <= 57 { value = value*16+b-48 } else if b >= 97 && b <= 102 { value = value*16+b-87 } else { return value }
+    }
+    value
+}
+
+// The preference that shows or hides an interface.
+priv fn networkGroup(kind:str) -> str {
+    match kind { "Wired" => "Wired", "Wireless" => "Wireless", "VPN" => "VPN", "Docker" => "Virtual", "Multipass" => "Virtual", "Bridge" => "Virtual", "Virtual" => "Virtual", _ => "Other" }
+}
+
+priv fn networkState(code:str,link:str) -> str {
+    match code {
+        "20" => "Unavailable"
+        "30" => "Disconnected"
+        "40" => "Connecting"
+        "50" => "Connecting"
+        "90" => "Connecting"
+        "60" => "Waiting for auth"
+        "70" => "Configuring"
+        "80" => "Configuring"
+        "100" => "Connected"
+        "110" => "Disconnecting"
+        "120" => "Failed"
+        _ => if code != "" { "Unknown" } else if link == "up" { "Connected" } else if link == "down" { "Disconnected" } else { "Unknown" }
+    }
+}
+
+test "object replies flatten interfaces and variants" {
+    let v = objectReply("{\"type\":\"a\",\"data\":[{\"/x\":{\"org.a.Block\":{\"Drive\":{\"type\":\"o\",\"data\":\"/d\"},\"Device\":{\"type\":\"ay\",\"data\":[47,100,101,118,47,115,100,97,0]}}},\"/d\":{\"org.a.Drive\":{\"RotationRate\":{\"type\":\"i\",\"data\":7200},\"Ejectable\":{\"type\":\"b\",\"data\":true}}}}]}")
+    assert v.len() == 2
+    let disks = driveRegistry(v)
+    let sda = disks.lookup("sda") ?? Map.new()
+    assert prop(sda,"Drive.RotationRate") == "7200"
+    assert prop(sda,"Drive.Ejectable") == "true"
+    assert driveKind("sda",sda,"0","") == "HDD"
+    assert objectReply("Call failed").len() == 0
+}
+
+test "interfaces map to the upstream connection kinds" {
+    let tunnel:Map<str,str> = Map.new()
+    tunnel.insert("Device.DeviceType","16")
+    assert networkKind("tailscale0",tunnel,"0x1001") == "VPN"
+    assert networkKind("tap0",tunnel,"0x1002") == "Virtual"
+    let bridge:Map<str,str> = Map.new()
+    bridge.insert("Device.DeviceType","13")
+    assert networkKind("docker0",bridge,"") == "Docker"
+    assert networkGroup("Docker") == "Virtual"
+    assert networkKind("enp3s0",Map.new(),"") == "Wired"
+    assert networkState("70","up") == "Configuring"
+    assert hex("0x1002") == 4098
+}

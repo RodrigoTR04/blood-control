@@ -1,0 +1,337 @@
+namespace control
+
+priv struct Row {
+    swap:u64 = 0
+    net:u64 = 0
+    gpu:u64 = 0
+    vram:u64 = 0
+    id: str
+    name: str
+    pid: u64 = 0
+    cpu: u64 = 0
+    ram: u64 = 0
+    io: u64 = 0
+    threads: u64 = 0
+    state: str = ""
+    detail: str = ""
+    members:Vec<str> = []
+    app:str = ""
+    launched:str = ""
+    appUnit:str = ""
+    owner:str = ""
+    comm:str = ""
+    command:str = ""
+    processes:u64 = 0
+    background:bool = false
+    parent:u64 = 0
+    unit:str = ""
+    enabled:bool = false
+    userUnit:bool = false
+    depth:u64 = 0
+    section:bool = false
+    open:bool = false
+    branch:bool = false
+    desktop:str = ""
+    appChild:bool = false
+}
+
+priv shareable extern service Linux {
+    fn config(key: i32) -> i64 = "sysconf"
+    fn open_pid(pid:i32, flags:u32) -> i32 = "pidfd_open"
+    fn signal(fd:i32, sig:i32, info:u64, flags:u32) -> i32 = "pidfd_send_signal"
+    fn close(fd:i32) -> i32 = "close"
+    fn self_id() -> i32 = "getpid"
+    fn watcher(flags:i32) -> i32 = "inotify_init1"
+    fn watch(fd:i32,path:std.ffi.CStr,mask:u32) -> i32 = "inotify_add_watch"
+    fn receive(fd:i32,mut buf:[u8]) -> i64 = "read"
+}
+
+// The comm field may itself contain spaces and closing parentheses.
+priv fn parseStat(line: str, page: u64) -> Row {
+    let start = line.find("(") ?? line.len()
+    let end = line.len()
+    while end > start && line.byte(end-1) != ')' { end -= 1 }
+    if end <= start+1 { return Row { id:"",name:"" } }
+    let w = words(line[end..line.len()].clone())
+    if w.len() < 22 { return Row { id:"",name:"" } }
+    let pid = number(line[0..start].trim())
+    Row { id:"$pid-${at(w,19)}",pid:pid,parent:n(w,1),name:line[start+1..end-1].clone(),cpu:n(w,11)+n(w,12),ram:n(w,21)*page,threads:n(w,17),state:at(w,0),detail:"Parent ${at(w,1)}   Nice ${at(w,16)}" }
+}
+
+priv fn tasks(mut s: Sample) needs { std.sys.Fs,Linux,Streams,std.sys.Process } {
+    let hz = Linux.config(2).to_u64()
+    let page = Linux.config(30).to_u64()
+    let active: Map<str,u64> = Map.new()
+    s.processes.clear()
+    if s.portalStamp==0 || diff(s.stamp,s.portalStamp)>=5000 {
+        s.portalStamp = s.stamp
+        s.background = backgroundApps(command("busctl",["--user","--auto-start=no","get-property","org.freedesktop.background.Monitor","/org/freedesktop/background/monitor","org.freedesktop.background.Monitor","BackgroundApps"]))
+    }
+    let rates = if s.trafficStamp > 0 && diff(s.stamp,s.trafficStamp) < 3500 { s.traffic.clone() } else { tcp(command("ss",["-tinpH"]),s.taskCounts,mut active,s.elapsed) }
+    let pids = [dir.clone() for dir in files("/proc") if number(dir) != 0]
+    shares(mut s,pids)
+    launchers(mut s)
+    let identities:Map<str,Identity> = Map.new()
+    if s.uid == "" { s.uid = at(words(field(read("/proc/self/status"),"Uid:")),0) }
+    for dir in pids {
+        let p = "/proc/$dir"
+        let r = parseStat(read("$p/stat"),page)
+        if r.pid == 0 { continue }
+        r.net = rates.lookup(r.pid) ?? 0
+        if r.ram > 0 {
+            let status = read("$p/status")
+            r.swap = n(words(field(status,"VmSwap:")),0)*1024
+            r.ram = proportional(status,s.shares.factor.lookup(dir) ?? 1.0) ?? r.ram
+        }
+        let group = read("$p/cgroup")
+        r.appUnit = appUnit(group,s.uid)
+        r.comm = r.name.clone()
+        let key = "${r.id} ${r.comm}"
+        let cmdline = arguments(read("$p/cmdline"))
+        r.command = std.text.join(cmdline," ")
+        let known = s.identities.lookup(key) ?? identify(s,r,cmdline)
+        r.name = known.name.clone()
+        r.launched = known.app.clone()
+        identities.insert(key.clone(),move known)
+        r.userUnit = group.contains("/user@")
+        for part in group.split("/") {
+            if part.ends_with(".service") { r.unit = part.clone() }
+        }
+        let io = read("$p/io")
+        let bytes = number(field(io,"read_bytes:"))+number(field(io,"write_bytes:"))
+        let key = "${r.id}-io"
+        active.insert(r.id.clone(),r.cpu)
+        active.insert(key.clone(),bytes)
+        r.cpu = diff(r.cpu,s.taskCounts.lookup(r.id) ?? r.cpu)*100000/(std.num.max(s.elapsed,1)*hz)
+        r.io = diff(bytes,s.taskCounts.lookup(key) ?? bytes)*1000/std.num.max(s.elapsed,1)
+        s.processes.push(move r)
+    }
+    s.identities = move identities
+    s.apps = runningApps(s.launchers,s.processes)
+    assignApps(s.apps,mut s.processes)
+    if s.graphics.tasks.len()==0 { gpuTasks(mut s,mut active) } else {
+        for r in mut s.processes {
+            if s.graphics.tasks.lookup(r.pid) is .Some(gpu) {
+                r.gpu = gpu.gpu
+                r.vram = gpu.memory
+            }
+        }
+    }
+    s.taskCounts = move active
+}
+
+priv fn managed(program:str,args:Vec<str>,user:bool) -> str needs { std.sys.Process } {
+    let full:Vec<str> = []
+    if user { full.push("--user") }
+    for a in args { full.push(a.clone()) }
+    command(program,full)
+}
+
+priv fn services(systemd:bool,user:bool) -> Vec<Row> needs { std.sys.Process } {
+    let data = if systemd { managed("systemctl",["list-units","--all","--type=service,socket,mount","--plain","--no-legend","--no-pager","--full"],user) } else { command("rc-status",["--all"]) }
+    let rows = parseServices(data,systemd)
+    for row in mut rows { row.userUnit = user }
+    rows
+}
+
+priv fn unitName(name:str) -> bool { name.ends_with(".service") || name.ends_with(".socket") || name.ends_with(".mount") }
+
+priv fn openrcAction(action:str,name:str) -> str needs { std.sys.Process } {
+    let args:Vec<str> = match action {
+        "enable" => ["rc-update","add",name.clone()]
+        "disable" => ["rc-update","del",name.clone()]
+        _ => ["rc-service",name.clone(),action.clone()]
+    }
+    let result = runCommand("pkexec",args,120000000000)
+    if result.starts_with("Error:") || result.starts_with("Command unavailable") { result } else { "" }
+}
+
+priv fn parseServices(data:str,systemd:bool) -> Vec<Row> {
+    let result:Vec<Row> = []
+    for line in data.lines() {
+        let w = words(line)
+        let name = at(w,0)
+        if systemd && unitName(name) && w.len() >= 4 && w[1] != "not-found" {
+            result.push(Row { id:name.clone(),name:name.clone(),state:at(w,2),detail:"${w[3]}   ${std.text.join(w.slice(4,w.len())," ")}" })
+        } else if !systemd && line.contains("[") && w.len() > 1 {
+            result.push(Row { id:name.clone(),name:name.clone(),state:std.text.join(w.slice(1,w.len())," "),enabled:true,detail:"OpenRC" })
+        }
+    }
+    result
+}
+
+priv fn sendSignal(r:Row,verb:str) -> str needs { std.sys.Fs,Linux } {
+        if r.pid <= 1 || r.pid == Linux.self_id().to_u64() { return "Protected process" }
+        let fd = Linux.open_pid(r.pid.to_i32(),0)
+        if fd < 0 { return "Process unavailable" }
+        defer closePid(fd)
+        let current = parseStat(read("/proc/${r.pid}/stat"),1)
+        if current.id != r.id { return "Process has exited" }
+        let sig:i32 = match verb {
+            "Stop" => 15
+            "Force Stop" => 9
+            "Pause" => 19
+            "Resume" => 18
+            "Hang Up" => 1
+            "Interrupt" => 2
+            "User Signal 1" => 10
+            "User Signal 2" => 12
+            _ => 0
+        }
+        if sig == 0 { return "Invalid signal" }
+        if Linux.signal(fd,sig,0,0) != 0 { return "Permission denied or process exited" }
+        ""
+}
+
+// System units go through polkit, so leave time to answer its prompt.
+priv fn serviceAction(action:str,r:Row) -> str needs { std.sys.Process } {
+    let args:Vec<str> = []
+    if r.userUnit { args.push("--user") }
+    for a in [action.clone(),"--",r.id.clone()] { args.push(a.clone()) }
+    runCommand("systemctl",args,120000000000)
+}
+
+priv fn act(r: Row, verb: str, systemd: bool) -> str needs { std.sys.Fs,std.sys.Process,Linux } {
+    if r.members.len() > 0 {
+        let sent:u64 = 0
+        for id in r.members {
+            let member = Row { id:id.clone(),name:r.name.clone(),pid:n(id.split("-"),0) }
+            if sendSignal(member,verb) == "" { sent += 1 }
+        }
+        if sent != r.members.len() { return "$verb sent to $sent of ${r.members.len()} processes" }
+    } else if r.pid != 0 {
+        let err = sendSignal(r,verb)
+        if err != "" { return err }
+    } else {
+        let action = std.text.lower(verb)
+        let msg = if systemd { serviceAction(action,r) } else { openrcAction(action,r.id) }
+        if msg != "" { return msg }
+    }
+    match verb {
+        "Stop" => "Stopping ${r.name}"
+        "Force Stop" => "Force stopped ${r.name}"
+        "Pause" => "Paused ${r.name}"
+        "Resume" => "Resumed ${r.name}"
+        "Start" => "Started ${r.name}"
+        "Restart" => "Restarted ${r.name}"
+        "Enable" => "Enabled ${r.name}"
+        "Disable" => "Disabled ${r.name}"
+        _ => "$verb sent to ${r.name}"
+    }
+}
+
+priv fn closePid(fd:i32) needs { Linux } { let _ = Linux.close(fd) }
+
+priv fn tree(rows:Vec<Row>) -> Vec<Row> {
+    let byPid:Map<u64,u64> = Map.new()
+    let children:Map<u64,Vec<u64>> = Map.new()
+    for i in 0..rows.len() {
+        let r = rows[i]
+        byPid.insert(r.pid,i)
+        let ids = children.remove(r.parent) ?? []
+        ids.push(i)
+        children.insert(r.parent,move ids)
+    }
+    let result:Vec<Row> = []
+    let visited:Set<u64> = Set.new()
+    for pass in 0..2 {
+        for i in 0..rows.len() {
+            if pass == 0 && byPid.contains(rows[i].parent) { continue }
+            let stack:Vec<u64> = [i]
+            let depths:Vec<u64> = [0]
+            while stack.len() > 0 {
+                let j = stack.pop() ?? 0
+                let depth = depths.pop() ?? 0
+                if !visited.insert(j) { continue }
+                let item = rows[j].clone()
+                item.depth = depth
+                item.branch = children.contains(item.pid)
+                let sub = children.remove(item.pid) ?? []
+                for k in 0..sub.len() {
+                    stack.push(sub[sub.len()-1-k])
+                    depths.push(depth+1)
+                }
+                result.push(move item)
+            }
+        }
+    }
+    result
+}
+
+// Live readings shown at the top of the details dialog.
+priv fn usageFacts(r:Row,opt:Options) -> str {
+    let v = rowText(r,opt,1)
+    "*CPU\t${v[2]}\n*Memory\t${v[3]}\n*Swap\t${v[4]}\n*Drive\t${v[5]}\n*Network\t${v[6]}\n*GPU\t${v[7]}\n*GPU Memory\t${v[8]}\n*Threads\t${v[9]}"
+}
+
+priv fn listing(mut out:str,title:str,body:str) {
+    if body.trim() == "" { return }
+    out.push("\n#$title")
+    for line in body.trim().lines() { out.push("\n~$line") }
+}
+
+priv fn serviceFacts(r:Row,systemd:bool) -> str needs { std.sys.Process } {
+    let out = ""
+    if !systemd {
+        listing(mut out,"Status",command("rc-service",[r.id.clone(),"status"]))
+        return out
+    }
+    let data = managed("systemctl",["show","--property=Description,LoadState,ActiveState,SubState,MainPID,User,Group,UnitFileState,FragmentPath,ActiveEnterTimestamp,TasksCurrent","--",r.id.clone()],r.userUnit)
+    fact(mut out,"Description",field(data,"Description="))
+    fact(mut out,"State","${field(data,"ActiveState=")} (${field(data,"SubState=")})")
+    fact(mut out,"Enabled",field(data,"UnitFileState="))
+    fact(mut out,"Active since",field(data,"ActiveEnterTimestamp="))
+    let pid = field(data,"MainPID=")
+    if pid != "0" { fact(mut out,"PID",pid) }
+    let count = field(data,"TasksCurrent=")
+    if !count.contains("not set") { fact(mut out,"Tasks",count) }
+    fact(mut out,"User",field(data,"User="))
+    fact(mut out,"Group",field(data,"Group="))
+    fact(mut out,"Unit file",field(data,"FragmentPath="))
+    out
+}
+
+priv fn serviceLogs(r:Row,systemd:bool) -> str needs { std.sys.Process } {
+    if !systemd { return "" }
+    managed("journalctl",["--no-pager","-n","100","-o","short","-u",r.id.clone()],r.userUnit)
+}
+
+priv fn processFacts(r:Row) -> str needs { std.sys.Fs } {
+    let out = ""
+    if r.pid == 0 {
+        fact(mut out,"Type","Application")
+        fact(mut out,"App ID",r.desktop)
+        fact(mut out,"Processes","${r.processes}")
+        fact(mut out,if r.members.len() == 1 { "PID" } else { "PIDs" },std.text.join([at(id.split("-"),0) for id in r.members],", "))
+        listing(mut out,"Command line",r.command)
+        return out
+    }
+    let path = "/proc/${r.pid}"
+    let now = parseStat(read("$path/stat"),1)
+    if now.id != r.id { return "State\tNo longer running" }
+    let status = read("$path/status")
+    fact(mut out,"PID","${r.pid}")
+    fact(mut out,"Parent PID","${r.parent}")
+    fact(mut out,"State",stateName(now.state))
+    fact(mut out,"App ID",r.app)
+    fact(mut out,"Service",r.unit)
+    fact(mut out,"User ID",at(words(field(status,"Uid:")),0))
+    fact(mut out,"Group ID",at(words(field(status,"Gid:")),0))
+    fact(mut out,"Priority",now.detail.replace("Parent ${r.parent}   ",""))
+    fact(mut out,"Peak memory",size(n(words(field(status,"VmHWM:")),0)*1024))
+    fact(mut out,"Allowed CPUs",field(status,"Cpus_allowed_list:"))
+    let io = read("$path/io")
+    if io != "" {
+        fact(mut out,"Total read",size(number(field(io,"read_bytes:"))))
+        fact(mut out,"Total written",size(number(field(io,"write_bytes:"))))
+    }
+    let clients:Set<str> = Set.new()
+    for fd in files("$path/fdinfo") {
+        let data = read("$path/fdinfo/$fd")
+        let device = field(data,"drm-pdev:")
+        if device != "" && clients.insert(device.clone()) { fact(mut out,"GPU","$device  ·  ${field(data,"drm-driver:")}") }
+    }
+    listing(mut out,"Command line",read("$path/cmdline").replace("\0"," "))
+    listing(mut out,"Control group",read("$path/cgroup"))
+    out
+}

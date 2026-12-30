@@ -1,0 +1,147 @@
+namespace control
+
+// NetHogs reports KiB/s in trace mode. Keep the last complete refresh when
+// reads land between lines, and fall back to TCP socket counters without it.
+priv shareable extern service Streams {
+    fn split(s:std.ffi.CStr,sep:std.ffi.CStr,n:i32) -> u64 = "g_strsplit"
+    fn free(v:u64) = "g_strfreev"
+    fn spawn(v:u64,flags:i32,error:u64) -> u64 = "g_subprocess_newv"
+    fn output(child:u64) -> u64 = "g_subprocess_get_stdout_pipe"
+    fn receive(stream:u64,mut buf:[u8],cancel:u64,error:u64) -> i64 = "g_pollable_input_stream_read_nonblocking"
+    fn stop(child:u64) = "g_subprocess_force_exit"
+    fn release(obj:u64) = "g_object_unref"
+    fn link(path:std.ffi.CStr,mut buf:[u8]) -> i64 = "readlink"
+}
+
+priv fn startTraffic() -> u64 needs { Streams } {
+    let argv = Streams.split(c"nethogs -t -C -d 1",c" ",0)
+    let proc = Streams.spawn(argv,4+32,0)
+    Streams.free(argv)
+    proc
+}
+
+priv fn closeTraffic(proc:u64) needs { Streams } {
+    if proc != 0 {
+        Streams.stop(proc)
+        Streams.release(proc)
+    }
+}
+
+priv fn kib(s:str) -> u64 {
+    let parts = s.split(".")
+    let decimals = "${at(parts,1)}000"
+    std.num.min(n(parts,0),1000000000000)*1024+number(decimals[0..decimals.floor_char_boundary(3)].clone())*1024/1000
+}
+
+priv fn traceTraffic(mut rates:Map<u64,u64>,line:str) {
+    let w = line.split("\t")
+    if w.len() < 3 { return }
+    let parts = w[0].split("/")
+    if parts.len() < 3 { return }
+    let pid = n(parts,parts.len()-2)
+    if pid > 0 { rates.insert(pid,(rates.lookup(pid) ?? 0)+kib(w[1])+kib(w[2])) }
+}
+
+priv fn traffic(mut s:Sample,proc:u64) needs { Streams } {
+    if proc == 0 { return }
+    let buf = std.bytes.of_str(std.text.repeat(" ",16384))
+    for _ in 0..32 {
+        let count = Streams.receive(Streams.output(proc),mut buf,0,0)
+        if count <= 0 { break }
+        s.partial.push(std.text.from_utf8_slice(buf.view_of()[0..count.to_u64()]) ?? "")
+        let lines = s.partial.split("\n")
+        for i in 0..lines.len()-1 {
+            if lines[i].starts_with("Refreshing") {
+                s.traffic = std.mem.take(mut s.pendingRates)
+                s.trafficStamp = s.stamp
+            } else { traceTraffic(mut s.pendingRates,lines[i]) }
+        }
+        s.partial = lines[lines.len()-1].clone()
+        if s.partial.len() > 65536 { s.partial = "" }
+    }
+}
+
+priv fn tcp(data:str,old:Map<str,u64>,mut active:Map<str,u64>,elapsed:u64) -> Map<u64,u64> {
+    let result:Map<u64,u64> = Map.new()
+    let pid:u64 = 0
+    let key = ""
+    for line in data.lines() {
+        if !line.starts_with("\t") && !line.starts_with(" ") {
+            pid = number(at(at(line.split("pid="),1).split(","),0))
+            let w = words(line)
+            key = "tcp-$pid-${at(w,3)}-${at(w,4)}"
+        } else if pid > 0 {
+            let bytes:u64 = 0
+            for entry in words(line) {
+                if entry.starts_with("bytes_received:") || entry.starts_with("bytes_sent:") {
+                    bytes += n(entry.split(":"),1)
+                }
+            }
+            let change = diff(bytes,old.lookup(key) ?? bytes)
+            active.insert(key.clone(),bytes)
+            result.insert(pid,(result.lookup(pid) ?? 0)+change*1000/std.num.max(elapsed,1))
+        }
+    }
+    result
+}
+
+@derive(Copy)
+priv struct Engines {
+    gpu:u64 = 0
+    encode:u64 = 0
+    decode:u64 = 0
+    memory:u64 = 0
+}
+
+priv fn drmClient(data:str,mut seen:Set<str>,old:Map<str,u64>,mut active:Map<str,u64>,elapsed:u64) -> Engines {
+    let id = field(data,"drm-client-id:")
+    let key = "${field(data,"drm-pdev:")}/$id"
+    let out = Engines {}
+    if id == "" || !seen.insert(key.clone()) { return out }
+    let system:u64 = 0
+    for line in data.lines() {
+        let w = words(line)
+        let name = at(w,0)
+        let v = n(w,1)
+        if name == "drm-memory-vram:" || name.starts_with("drm-resident-local") || name.starts_with("drm-resident-vram") {
+            out.memory = std.num.max(out.memory,v*1024)
+        }
+        if name == "drm-resident-system:" || name == "drm-memory-gtt:" { system = v*1024 }
+        if !name.starts_with("drm-engine-") || at(w,2) != "ns" { continue }
+        let k = "drm-$key-$name"
+        let load = std.num.min(100,diff(v,old.lookup(k) ?? v)/std.num.max(elapsed,1)/10000)
+        active.insert(k.clone(),v)
+        if name.contains("enc") { out.encode += load }
+        else if name.contains("dec") || name.contains("video") { out.decode += load }
+        else { out.gpu += load }
+    }
+    if out.memory == 0 { out.memory = system }
+    out
+}
+
+priv fn gpuTasks(mut s:Sample,mut active:Map<str,u64>) needs { std.sys.Fs,Streams } {
+    let seen:Set<str> = Set.new()
+    let buf = std.bytes.of_str("                ")
+    s.engines = Map.new()
+    for r in mut s.processes {
+        if r.ram == 0 { continue }
+        let p = "/proc/${r.pid}"
+        provide { std.mem.Arena } {
+            for fd in files("$p/fd") {
+                if Streams.link(cstr("$p/fd/$fd"),mut buf) < 9 { continue }
+                if buf[5] != 'd' || buf[6] != 'r' || buf[7] != 'i' || buf[8] != '/' { continue }
+                let data = read("$p/fdinfo/$fd")
+                let e = drmClient(data,mut seen,s.taskCounts,mut active,s.elapsed)
+                r.gpu += e.gpu
+                r.vram += e.memory
+                let pci = field(data,"drm-pdev:")
+                let sum = s.engines.remove(pci) ?? Engines {}
+                sum.gpu += e.gpu
+                sum.encode += e.encode
+                sum.decode += e.decode
+                sum.memory += e.memory
+                s.engines.insert(pci.clone(),move sum)
+            }
+        }
+    }
+}

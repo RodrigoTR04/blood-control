@@ -1,0 +1,7 @@
+#!/bin/sh
+set -eu
+# Use the installed, read-only deployment path. The standalone monitor reads
+# host procfs and sysfs and talks to the user's service manager.
+path=$(sed -n 's/^app-path=//p' /.flatpak-info | head -1)
+test -n "$path" || exit 1
+exec flatpak-spawn --host "$path/bin/blood-control" "$@"

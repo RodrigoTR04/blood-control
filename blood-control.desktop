@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Mission Center (Blood)
+Comment=Monitor system resources and manage processes and services
+Exec=blood-control
+Icon=io.missioncenter.Blood
+Terminal=false
+Categories=System;Monitor;
+Keywords=CPU;Memory;Disk;GPU;Network;Processes;Services;

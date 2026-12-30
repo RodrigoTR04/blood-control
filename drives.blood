@@ -1,0 +1,167 @@
+namespace control
+
+priv fn diskNodes(id:str) -> Vec<str> needs { std.sys.Fs } {
+    let nodes:Vec<str> = []
+    for name in files("/sys/block/$id") {
+        if name.starts_with(id) && value("/sys/block/$id/$name/partition")>0 { nodes.push(name.clone()) }
+    }
+    nodes.push(id.clone())
+    nodes
+}
+
+priv fn protectedMount(nodes:Vec<str>,mounts:str) -> bool {
+    for line in mounts.lines() {
+        let w = words(line)
+        if w.len()<2 || !w[0].starts_with("/dev/") { continue }
+        if nodes.contains(w[0][5..w[0].len()].clone()) {
+            if w[1]=="/" || w[1]=="/usr" || w[1]=="/home" || w[1]=="/var" || w[1].starts_with("/boot") { return true }
+        }
+    }
+    false
+}
+
+priv fn selftest(status:str) -> str {
+    match status { "success" => "Success", "aborted" => "Aborted", "interrupted" => "Interrupted", "fatal" => "Fatal", "fatal_error" => "Fatal", "error_unknown" => "Unknown error", "error_electrical" => "Electrical error", "error_servo" => "Servo error", "error_read" => "Read error", "error_handling" => "Handling error", "inprogress" => "In progress", "" => "Unknown", _ => status.replace("_"," ") }
+}
+
+priv fn attributeValue(pretty:str,kind:str) -> str {
+    let x = number(pretty)
+    match kind { "0" => "N/A", "2" => duration(x/1000), "3" => "$x sectors", "4" => "${diff(x,273150)/1000} °C", _ => pretty.clone() }
+}
+
+priv fn assessment(value:u64,worst:u64,threshold:u64) -> str {
+    if value > 0 && threshold > 0 && value <= threshold { return "FAILING" }
+    if worst > 0 && threshold > 0 && worst <= threshold { return "Failed in the past" }
+    "Ok"
+}
+
+// Rows of (id, name, flags, value, worst, threshold, pretty, unit, extra).
+priv fn ataTable(json:str) -> str {
+    let out = "\n|ID\tAttribute\tValue\tNormalized\tThreshold\tWorst\tType\tUpdates\tAssessment"
+    let count:u64 = 0
+    try {
+        let source = std.bytes.of_str(json)
+        let rows = std.json.Cursor.new(source.view_of()).field("data")?.index(0)?
+        while true {
+            match rows.next_elem()? {
+                .None => { break }
+                .Some(row) => {
+                    let v:Vec<str> = []
+                    for i in 0..8 { v.push(scalar(row.index(i)?)?) }
+                    let flags = n(v,2)
+                    // A negative value means the attribute has none.
+                    out.push("\n|${v[0]}\t${v[1].replace("-"," ")}\t${attributeValue(v[6],v[7])}\t${v[3]}\t${v[5]}\t${v[4]}\t${if flags & 1 == 1 { "Pre-Fail" } else { "Old-Age" }}\t${if flags & 2 == 2 { "Online" } else { "Offline" }}\t${assessment(n(v,3),n(v,4),n(v,5))}")
+                    count += 1
+                }
+            }
+        }
+    } catch { std.json.Bad => { return "" } }
+    if count == 0 { "" } else { out }
+}
+
+priv fn nvmeFacts(m:Map<str,str>,opt:Options) -> str {
+    let out = ""
+    let plain = ["Percent Used","percent_used","Available Spare","avail_spare","Spare Threshold","spare_thresh"]
+    for i in 0..3 { fact(mut out,plain[i*2],if m.contains(plain[i*2+1]) { "${prop(m,plain[i*2+1])}%" } else { "N/A" }) }
+    fact(mut out,"Total Data Read",units(number(prop(m,"total_data_read")),opt.disk))
+    fact(mut out,"Total Data Written",units(number(prop(m,"total_data_written")),opt.disk))
+    fact(mut out,"Control Busy Time",duration(number(prop(m,"ctrl_busy_time"))*60))
+    if number(prop(m,"wctemp")) > 273 { fact(mut out,"Warning Temperature","${number(prop(m,"wctemp"))-273} °C") }
+    if number(prop(m,"cctemp")) > 273 { fact(mut out,"Critical Temperature","${number(prop(m,"cctemp"))-273} °C") }
+    fact(mut out,"Warning Temp Time",duration(number(prop(m,"warning_temp_time"))*60))
+    fact(mut out,"Critical Temp Time",duration(number(prop(m,"critical_temp_time"))*60))
+    let temps:Vec<str> = []
+    for t in prop(m,"temp_sensors").split(",") { if number(t) > 273 { temps.push("${number(t)-273} °C") } }
+    fact(mut out,"Temps",std.text.join(temps,", "))
+    let counts = ["Power Cycles","power_cycles","Unsafe Shutdowns","unsafe_shutdowns","Media Errors","media_errors","Number Error Log Entries","num_err_log_entries"]
+    for i in 0..4 { fact(mut out,counts[i*2],if m.contains(counts[i*2+1]) { prop(m,counts[i*2+1]) } else { "N/A" }) }
+    out
+}
+
+// SMART data through UDisks, which needs no extra privileges.
+priv fn smartReport(m:Meter,drive:Map<str,str>,now:u64) -> str needs { std.sys.Process } {
+    let ata = drive.contains("Ata.")
+    let face = if ata { "org.freedesktop.UDisks2.Drive.Ata" } else { "org.freedesktop.UDisks2.NVMe.Controller" }
+    let reply = busCall(false,["org.freedesktop.UDisks2",m.drive.clone(),face.clone(),"SmartGetAttributes","a{sv}","0"])
+    if reply == "" { return "" }
+    let prefix = if ata { "Ata" } else { "Controller" }
+    let on = if ata { number(prop(drive,"Ata.SmartPowerOnSeconds")) } else { number(prop(drive,"Controller.SmartPowerOnHours"))*3600 }
+    let updated = number(prop(drive,"$prefix.SmartUpdated"))
+    let failing = prop(drive,"Ata.SmartFailing") == "true" || prop(drive,"Controller.SmartCriticalWarning") != ""
+    let out = "*Drive Health\t${if failing { "Failing" } else { "Ok" }}\n*Powered On\t${duration(on)}\n*SMART Test Status\t${selftest(prop(drive,"$prefix.SmartSelftestStatus"))}"
+    if updated > 0 { fact(mut out,"*Last Updated","${duration(diff(now,updated))} ago") }
+    out.push("\n#Smart Data")
+    let table = if ata { ataTable(reply) } else { nvmeFacts(propertyReply(reply),m.options) }
+    if table == "" { "" } else { "$out$table" }
+}
+
+priv struct Ejection {
+    message:str = ""
+    blockers:Vec<str> = []
+    done:bool = false
+}
+
+// fuser prints the PIDs using a file system on standard output.
+priv fn blockers(device:str) -> Vec<str> needs { std.sys.Process } {
+    let out:Vec<str> = []
+    for w in words(command("fuser",["-m",device.clone()])) { if number(w) > 1 && !out.contains(w) { out.push(w.clone()) } }
+    out
+}
+
+priv fn refuse(message:str) -> Ejection { Ejection { message:message.clone() } }
+
+priv fn ejectDisk(m:Meter) -> Ejection needs { std.sys.Fs,std.sys.Process } {
+    if m.removableSeq == "" || !m.key.starts_with("disk-") { return refuse("Not a removable drive") }
+    let id = m.key[5..m.key.len()].clone()
+    let path = "/sys/block/$id"
+    let nodes = diskNodes(id)
+    let mounts = read("/proc/mounts")
+    if mounts == "" || protectedMount(nodes,mounts) { return refuse("Cannot eject a system disk") }
+    for part in nodes {
+        if read("$path/diskseq") != m.removableSeq { return refuse("The drive changed") }
+        if field(mounts,"/dev/$part ") == "" { continue }
+        let message = command("udisksctl",["unmount","--no-user-interaction","--block-device","/dev/$part"])
+        if !message.starts_with("Unmounted") && field(read("/proc/mounts"),"/dev/$part ") != "" {
+            return Ejection { message:"Unable to unmount $part",blockers:blockers("/dev/$part") }
+        }
+    }
+    if read("$path/diskseq") != m.removableSeq { return refuse("The drive changed") }
+    let result = if id.starts_with("sr") { command("eject",["/dev/$id"]) } else { command("udisksctl",["power-off","--no-user-interaction","--block-device","/dev/$id"]) }
+    if result == "" { Ejection { message:"The drive can be removed.",done:true } } else { refuse(result) }
+}
+
+// Files a process keeps open below the drive's mount points.
+priv fn openFiles(pid:str,mounts:Vec<str>) -> str needs { std.sys.Fs,Streams,std.mem.Arena } {
+    let found:Set<str> = Set.new()
+    let buf = std.bytes.of_str(std.text.repeat(" ",1024))
+    let links = ["/proc/$pid/cwd"]
+    let all:Vec<str> = [links[0].clone()]
+    for fd in files("/proc/$pid/fd") { all.push("/proc/$pid/fd/$fd") }
+    for link in all {
+        let count = Streams.link(cstr(link),mut buf)
+        if count <= 0 { continue }
+        let path = std.text.from_utf8_slice(buf.view_of()[0..count.to_u64()]) ?? ""
+        for root in mounts { if path == root || path.starts_with("$root/") { let _ = found.insert(path.clone()) } }
+        if found.len() >= 8 { break }
+    }
+    let names = [p.clone() for p in found.items_view()]
+    std.text.join(names,"\n")
+}
+
+priv fn mountPoints(id:str,mounts:str) -> Vec<str> needs { std.sys.Fs } {
+    let nodes = diskNodes(id)
+    let out:Vec<str> = []
+    for line in mounts.lines() {
+        let w = words(line)
+        if w.len() > 1 && w[0].starts_with("/dev/") && nodes.contains(w[0][5..w[0].len()].clone()) { out.push(w[1].replace("\\040"," ")) }
+    }
+    out
+}
+
+test "SMART attributes keep units, thresholds and assessments" {
+    let table = ataTable("{\"type\":\"a\",\"data\":[[[5,\"reallocated-sector-count\",51,100,100,10,0,3,{}],[194,\"temperature-celsius-2\",34,9,9,10,305150,4,{}]]]}")
+    assert table.contains("reallocated sector count\t0 sectors\t100\t10\t100\tPre-Fail\tOnline\tOk")
+    assert table.contains("32 °C\t9\t10\t9\tOld-Age\tOnline\tFAILING")
+    assert ataTable("Call failed") == ""
+    assert assessment(100,5,10) == "Failed in the past"
+}

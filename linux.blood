@@ -1,0 +1,354 @@
+namespace control
+
+priv fn read(path: str) -> str needs { std.sys.Fs } {
+    (std.sys.Fs.read_text(path) ?? "").trim()
+}
+
+priv fn files(path: str) -> Vec<str> needs { std.sys.Fs } {
+    let names: Vec<str> = []
+    for entry in std.sys.Fs.list(path) ?? [] { names.push(entry.name.clone()) }
+    names.sort()
+    names
+}
+
+priv fn words(s: str) -> Vec<str> {
+    let out: Vec<str> = []
+    for w in s.replace("\t", " ").split(" ") {
+        if !w.is_empty() { out.push(w.clone()) }
+    }
+    out
+}
+
+priv fn at(v: Vec<str>, i: u64) -> str { v.get_cloned(i) ?? "" }
+priv fn number(s: str) -> u64 { std.num.parse_u64(s) ?? 0 }
+priv fn n(v: Vec<str>, i: u64) -> u64 { number(at(v,i)) }
+priv fn value(path: str) -> u64 needs { std.sys.Fs } { number(read(path)) }
+priv fn diff(a: u64, b: u64) -> u64 { if a > b { a - b } else { 0 } }
+priv fn pct(a: u64, b: u64) -> u64 { if b == 0 { 0 } else { a * 100 / b } }
+priv fn decimal(a: u64, b: u64) -> str { "${a/b}.${a%b*10/b}" }
+priv fn size(a: u64) -> str {
+    let units = ["B","KiB","MiB","GiB","TiB","PiB","EiB"]
+    let i: u64 = 0
+    let d: u64 = 1
+    while a/d >= 1024 { d *= 1024
+        i += 1
+    }
+    if i == 0 { return "$a B" }
+    "${decimal(a,d)} ${units[i]}"
+}
+
+priv fn field(s: str, key: str) -> str {
+    for line in s.lines() {
+        if line.starts_with(key) { return line[key.len()..line.len()].trim() }
+    }
+    ""
+}
+
+priv fn command(program: str, args: Vec<str>) -> str needs { std.sys.Process } {
+    return runCommand(program,args,3000000000)
+}
+
+priv fn runCommand(program:str,args:Vec<str>,timeout:u64) -> str needs { std.sys.Process } {
+    let cmd = std.sys.command(program)
+    cmd.args = args.clone()
+    cmd.timeout_ns = timeout
+    let result = std.sys.run_bytes(cmd, 4000000) catch { std.sys.IoError { .. } => { return "Command unavailable: $program" } }
+    if result.status is .Code(0) { return (std.text.from_utf8(result.stdout) ?? "").trim() }
+    let err = (std.text.from_utf8(result.stderr) ?? "").trim()
+    let out = (std.text.from_utf8(result.stdout) ?? "").trim()
+    "Error: $err $out"
+}
+
+priv struct Meter {
+    kind:str = ""
+    drive:str = ""
+    smart:bool = false
+    limits:Map<str,u64> = Map.new()
+    centered:bool = false
+    week:Vec<u64> = []
+    options:Options = Options {}
+    category:str = ""
+    channels:Map<str,Vec<u64>> = Map.new()
+    composition:Vec<u64> = []
+    kernel:Vec<Vec<u64>> = []
+    key: str
+    title: str
+    model: str
+    color: str
+    label: str
+    subtitle: str
+    stats: str
+    graph: Vec<u64> = []
+    auxiliary: Vec<u64> = []
+    second: Vec<u64> = []
+    limit: u64 = 100
+    removableSeq:str = ""
+    auxiliaryTitle:str = ""
+    extra: str = ""
+    cores: Vec<Vec<u64>> = []
+}
+
+// Meter.stats holds one fact per line as "key<TAB>value". Leading marks choose
+// the presentation, see facts.blood.
+priv fn fact(mut s:str,key:str,val:str) { if val != "" { s.push("\n$key\t$val") } }
+priv fn two(x:u64) -> str { if x < 10 { "0$x" } else { "$x" } }
+
+priv struct Sample {
+    registry:Registry = Registry {}
+    shares:Shares = Shares {}
+    launchers:Launchers = Launchers {}
+    identities:Map<str,Identity> = Map.new()
+    apps:Vec<RunningApp> = []
+    environment:Environment = Environment {}
+    watch:Watch = Watch {}
+    uid:str = ""
+    configDir:str = ""
+    caches:str = ""
+    background:Set<str> = Set.new()
+    portalStamp:u64 = 0
+    modules:str = ""
+    staticRead:bool = false
+    gl:str = ""
+    vulkan:str = ""
+    adapters:Map<str,str> = Map.new()
+    graphics:Graphics = Graphics {}
+    options:Options = Options {}
+    engines:Map<str,Engines> = Map.new()
+    traffic:Map<u64,u64> = Map.new()
+    pendingRates:Map<u64,u64> = Map.new()
+    partial:str = ""
+    trafficStamp:u64 = 0
+    counters: Map<str,u64> = Map.new()
+    taskCounts: Map<str,u64> = Map.new()
+    elapsed: u64 = 0
+    stamp: u64 = 0
+    meters: Vec<Meter> = []
+    previous: Vec<Meter> = []
+    processes: Vec<Row> = []
+    cpu: u64 = 0
+    memory: u64 = 0
+}
+
+priv fn delta(mut s: Sample, key: str, x: u64) -> u64 {
+    let prev = s.counters.lookup(key) ?? x
+    s.counters.insert(key.clone(),x)
+    diff(x,prev)
+}
+
+priv fn rate(mut s: Sample, key: str, x: u64) -> u64 {
+    delta(mut s,key,x)*1000/std.num.max(s.elapsed,1)
+}
+
+priv fn history(mut h: Vec<u64>, x: u64, count:u64) {
+    if h.len() >= count { h = h.slice(h.len()-count+1,h.len()) }
+    h.push(x)
+}
+
+priv fn record(mut s: Sample, move m: Meter, x: u64, y: u64) {
+    m.options = s.options.clone()
+    for prev in s.previous {
+        if prev.key == m.key {
+            let incoming = std.mem.take(mut m.channels)
+            for k in incoming.keys_view() {
+                let h = prev.channels.lookup(k) ?? []
+                let nums = incoming.lookup(k) ?? []
+                if nums.len() > 0 { history(mut h,nums[0],s.options.points) }
+                m.channels.insert(k.clone(),move h)
+            }
+            if m.auxiliary.len() > 0 {
+                let v = m.auxiliary[0]
+                m.auxiliary = prev.auxiliary.clone()
+                history(mut m.auxiliary,v,s.options.points)
+            }
+            m.graph = prev.graph.clone()
+            m.second = prev.second.clone()
+        }
+    }
+    history(mut m.graph,x,s.options.points)
+    history(mut m.second,y,s.options.points)
+    if m.limit == 0 {
+        m.limit = 1
+        for v in m.graph { m.limit = std.num.max(m.limit,v) }
+        for v in m.second { m.limit = std.num.max(m.limit,v) }
+    }
+    s.meters.push(move m)
+}
+
+priv fn arcValue(data:str,key:str) -> u64 {
+    let w = words(field(data,key))
+    n(w,diff(w.len(),1))
+}
+
+priv fn memoryTemperature() -> u64 needs { std.sys.Fs } {
+    let top:u64 = 0
+    for hw in files("/sys/class/hwmon") {
+        let name = read("/sys/class/hwmon/$hw/name")
+        if name == "jc42" || name == "spd5118" { top = std.num.max(top,value("/sys/class/hwmon/$hw/temp1_input")/1000) }
+    }
+    top
+}
+
+priv fn memory(mut s: Sample) needs { std.sys.Fs } {
+    let mem: Map<str,u64> = Map.new()
+    for line in read("/proc/meminfo").lines() {
+        let w = words(line)
+        mem.insert(at(w,0),n(w,1)*1024)
+    }
+    let total = mem.lookup("MemTotal:") ?? 0
+    let free = mem.lookup("MemFree:") ?? 0
+    let available = mem.lookup("MemAvailable:") ?? free
+    // The ZFS cache shrinks on demand, so it counts as available.
+    let arc = read("/proc/spl/kstat/zfs/arcstats")
+    let reclaimable = diff(arcValue(arc,"size "),arcValue(arc,"c_min "))
+    free += reclaimable
+    available += reclaimable
+    let used = diff(total,if available>total { free } else { available })
+    let swap = mem.lookup("SwapTotal:") ?? 0
+    let swapped = diff(swap,mem.lookup("SwapFree:") ?? 0)
+    s.memory = pct(used,total)
+    let dirty = std.num.min(diff(total,used),mem.lookup("Dirty:") ?? 0)
+    let cached = diff(diff(total,free),used+dirty)
+    let channels:Map<str,Vec<u64>> = Map.new()
+    channels.insert("Standby",[pct(used+dirty+cached,total)])
+    channels.insert("Modified",[pct(used+dirty,total)])
+    let unit = s.options.mem
+    let info = "=In use\t${units(used,unit)}\n*Available\t${units(available,unit)}\n*Cached\t${units(mem.lookup("Cached:") ?? 0,unit)}\n*Committed\t${units(mem.lookup("Committed_AS:") ?? 0,unit)}"
+    if swap > 0 { info.push("\n-Swap used\t${units(swapped,unit)}\n*Swap total\t${units(swap,unit)}") }
+    info.push(compressed(s.options,mem))
+    let warm = memoryTemperature()
+    if warm > 0 { fact(mut info,"*Temperature","$warm °C") }
+    fact(mut info,"Standby:",units(cached,unit))
+    fact(mut info,"Modified:",units(dirty,unit))
+    fact(mut info,"Free:",units(free,unit))
+    for k in ["Buffers:","Shmem:","Slab:"] {
+        fact(mut info,if k == "Shmem:" { "Shared:" } else { k.clone() },units(mem.lookup(k) ?? 0,unit))
+    }
+    info.push(s.modules)
+    record(mut s,Meter { key:"ram",channels:move channels,composition:[used,dirty,cached,diff(total,used+dirty+cached)], title:"Memory", model:units(total,s.options.mem),color:"#62a0ea",label:withTemp("${s.memory}%",warm),subtitle:"${units(used,s.options.mem)} / ${units(total,s.options.mem)}",stats:info,extra:"Swap" },s.memory,pct(swapped,swap))
+}
+
+priv fn cpuTicks(w: Vec<str>) -> Vec<u64> {
+    let total: u64 = 0
+    for j in 1..9 { total += n(w,j) }
+    [total,n(w,4)+n(w,5)]
+}
+
+priv fn highest(data:str,keys:Vec<str>) -> u64 {
+    let top:f64 = 0.0
+    for line in data.lines() {
+        for k in keys { if line.starts_with(k) { top = std.num.max(top,real(at(line.split(":"),1).replace("MHz","").trim())) } }
+    }
+    top.to_u64()
+}
+
+priv fn virtualization(cpuinfo:str,kvm:bool,xen:bool) -> str {
+    let hardware = if cpuinfo.contains(" vmx ") { "Intel VT-x" } else if cpuinfo.contains(" svm ") { "AMD-V" } else { "" }
+    let software = if kvm && xen { "KVM & Xen" } else if kvm { "KVM" } else if xen { "Xen" } else { "" }
+    if hardware == "" && software == "" { "Unsupported" } else if hardware == "" { software.clone() } else if software == "" { hardware.clone() } else { "$software / $hardware" }
+}
+
+priv fn processor(mut s: Sample) needs { std.sys.Fs } {
+    let cores: Vec<Vec<u64>> = []
+    if s.previous.len() > 0 { cores = s.previous[0].cores.clone() }
+    let kernel:Vec<Vec<u64>> = []
+    if s.previous.len() > 0 { kernel = s.previous[0].kernel.clone() }
+    let kernelTotal:u64 = 0
+    let i: u64 = 0
+    for line in read("/proc/stat").lines() {
+        if !line.starts_with("cpu") { break }
+        let w = words(line)
+        let t = cpuTicks(w)
+        let total = delta(mut s,w[0],t[0])
+        let idle = delta(mut s,"${w[0]}idle",t[1])
+        let load = pct(diff(total,idle),total)
+        let system = delta(mut s,"${w[0]}system",n(w,3)+n(w,6)+n(w,7))
+        let share = pct(system,total)
+        if w[0] == "cpu" {
+            s.cpu = load
+            kernelTotal = share
+        } else {
+            if i == kernel.len() { kernel.push([]) }
+            history(mut kernel[i],share,s.options.points)
+            if i == cores.len() { cores.push([]) }
+            history(mut cores[i],load,s.options.points)
+            i += 1
+        }
+    }
+    cores = cores.slice(0,i)
+    let data = read("/proc/cpuinfo")
+    let model = at(field(data,"model name").split(":"),1).trim().replace("(R)","®").replace("(TM)","™").replace("(tm)","™")
+    if model == "" { model = at(field(data,"Model").split(":"),1).trim() }
+    if model == "" { model = read("/sys/firmware/devicetree/base/model").replace("\0","") }
+    let freq = "/sys/devices/system/cpu/cpu0/cpufreq"
+    let mhz:u64 = 0
+    for policy in files("/sys/devices/system/cpu/cpufreq") {
+        if policy.starts_with("policy") { mhz = std.num.max(mhz,value("/sys/devices/system/cpu/cpufreq/$policy/scaling_cur_freq")/1000) }
+    }
+    let bogomips = false
+    if mhz == 0 {
+        mhz = highest(data,["cpu MHz","CPU MHz","clock"])
+        if mhz == 0 {
+            mhz = highest(data,["BogoMIPS"])
+            bogomips = mhz > 0
+        }
+    }
+    let sec = number(at(read("/proc/uptime").split("."),0))
+    let handles = words(read("/proc/sys/fs/file-nr"))
+    let threads: u64 = 0
+    for r in s.processes { threads += r.threads }
+    let days = if sec >= 86400 { "${sec/86400}:" } else { "" }
+    let stats = "*Utilization\t${s.cpu}%"
+    if mhz > 0 { fact(mut stats,"*Speed",if bogomips { "$mhz BogoMIPS" } else { "${mhz/1000}.${two(mhz%1000/10)} GHz" }) }
+    stats.push("\n*Processes\t${s.processes.len()}\n*Threads\t$threads\n*Handles\t${n(handles,0)}\n*Up time\t$days${two(sec/3600%24)}:${two(sec/60%60)}:${two(sec%60)}")
+    let temps:Vec<u64> = []
+    for hw in files("/sys/class/hwmon") {
+        let path = "/sys/class/hwmon/$hw"
+        let driver = read("$path/name")
+        if driver == "k10temp" || driver == "coretemp" || driver == "zenpower" || driver == "cpu_thermal" {
+            let temp = value("$path/temp1_input")/1000
+            if temp > 0 && temp < 200 {
+                temps.push(temp)
+                fact(mut stats,"*Temperature","$temp °C")
+                break
+            }
+        }
+    }
+    let channels:Map<str,Vec<u64>> = Map.new()
+    if mhz > 0 { channels.insert("Clock speed",[mhz]) }
+    if temps.len() > 0 { channels.insert("Temperature",move temps) }
+    let rapl = read("/sys/class/powercap/intel-rapl:0/energy_uj")
+    if rapl != "" {
+        let mw = delta(mut s,"cpu-power",number(rapl))/std.num.max(s.elapsed,1)
+        channels.insert("Power",[mw])
+        if mw > 0 { fact(mut stats,"*Power Draw","${decimal(mw,1000)} W") }
+    }
+    let sockets:Set<str> = Set.new()
+    let physical:Set<str> = Set.new()
+    let socket = "0"
+    for line in data.lines() {
+        if line.starts_with("physical id") {
+            socket = at(line.split(":"),1).trim()
+            let _ = sockets.insert(socket.clone())
+        }
+        if line.starts_with("core id") { let _ = physical.insert("$socket-${at(line.split(":"),1)}") }
+    }
+    let base = value("$freq/base_frequency")/1000
+    if base == 0 { base = value("$freq/bios_limit")/1000 }
+    if base == 0 { base = value("/sys/devices/system/cpu/cpu0/acpi_cppc/nominal_freq") }
+    if base > 0 { fact(mut stats,"Base Speed:","${base/1000}.${two(base%1000/10)} GHz") }
+    let top = value("$freq/cpuinfo_max_freq")/1000
+    if top > 0 { fact(mut stats,"Maximum speed:","${top/1000}.${two(top%1000/10)} GHz") }
+    if sockets.len() > 0 { stats.push("\nSockets:\t${sockets.len()}\nCores:\t${physical.len()}") }
+    fact(mut stats,"Virtual processors:","$i")
+    fact(mut stats,"Virtualization:",virtualization(data,std.sys.Fs.exists("/dev/kvm") ?? false,read("/proc/xen/capabilities").starts_with("control_d")))
+    fact(mut stats,"Virtual machine:",if s.registry.virtual != "" || data.contains(" hypervisor ") { "Yes" } else { "No" })
+    stats.push(s.caches)
+    fact(mut stats,"Cpufreq driver:",if bogomips { "bogomips" } else { read("$freq/scaling_driver") })
+    fact(mut stats,"Cpufreq governor:",read("$freq/scaling_governor"))
+    fact(mut stats,"Power preference:",read("$freq/energy_performance_preference").replace("_"," "))
+    let temp = (channels.lookup("Temperature") ?? [0])[0]
+    let limits:Map<str,u64> = Map.new()
+    limits.insert("Clock speed",top)
+    record(mut s,Meter { limits:move limits,channels:move channels,kernel:kernel.slice(0,i),extra:if s.options.kernel { "Kernel" } else { "" }, auxiliaryTitle:"Temperature", key:"cpu",title:"CPU",model:model.clone(),subtitle:model.clone(),label:withTemp("${s.cpu}%",temp),color:"#3584e4",stats:stats.clone(),cores:move cores },s.cpu,kernelTotal)
+}
+test "tick totals exclude guest" { assert cpuTicks(words("cpu 1 2 3 4 5 6 7 8 9"))[0] == 36 }

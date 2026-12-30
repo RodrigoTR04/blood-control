@@ -1,0 +1,190 @@
+namespace control
+
+// Unit indices encode binary/decimal prefixes and bytes/bits independently.
+priv fn units(bytes:u64,mode:u64) -> str {
+    if mode == 0 { return size(bytes) }
+    let base:u64 = if mode == 2 { 1024 } else { 1000 }
+    let names = if mode == 1 { ["B","kB","MB","GB","TB","PB","EB"] } else if mode == 2 { ["bit","Kibit","Mibit","Gibit","Tibit","Pibit","Eibit"] } else { ["bit","kbit","Mbit","Gbit","Tbit","Pbit","Ebit"] }
+    let x = if mode >= 2 { std.num.min(bytes,std.u64.MAX/8)*8 } else { bytes }
+    let i:u64 = 0
+    let d:u64 = 1
+    while x/d >= base && i < 6 {
+        d *= base
+        i += 1
+    }
+    if i == 0 { return "$x ${names[i]}" }
+    "${decimal(x,d)} ${names[i]}"
+}
+
+priv struct Options {
+    points:u64 = 60
+    mem:u64 = 0
+    disk:u64 = 0
+    network:u64 = 3
+    dynamic:bool = true
+    smooth:bool = false
+    sliding:bool = false
+    kernel:bool = false
+    cpuMode:u64 = 0
+    cpuBottom:u64 = 1
+    middle:u64 = 1
+    bottom:u64 = 2
+    composition:bool = true
+    swap:bool = true
+    normalized:bool = false
+    merge:bool = false
+    muted:bool = false
+    separators:bool = false
+}
+
+// Each preference is one row. The kind says how to read it back.
+@derive(Copy)
+priv struct Input {
+    w:u64
+    kind:u64
+}
+
+priv struct Panel {
+    win:u64
+    group:u64 = 0
+    page:u64 = 0
+    inputs:Map<str,Input> = Map.new()
+    saved:Map<str,str> = Map.new()
+}
+
+priv fn loadSettings(dir:str) -> Map<str,str> needs { std.sys.Fs } {
+    let map:Map<str,str> = Map.new()
+    if dir != "" {
+        for line in read("$dir/display").lines() {
+            let v = line.split("=")
+            if v.len() == 2 { map.insert(v[0].clone(),v[1].clone()) }
+        }
+    }
+    map
+}
+
+priv fn setting(p:Panel,key:str,fallback:u64) -> u64 {
+    if p.saved.lookup(key) is .Some(v) { return std.num.parse_u64(v) ?? fallback }
+    fallback
+}
+
+priv fn addPage(mut p:Panel,title:str,icon:str) needs { Gtk,std.mem.Arena } {
+    p.page = Gtk.prefPage()
+    Gtk.pageTitle(p.page,translated(title))
+    Gtk.pageIcon(p.page,cstr(icon))
+    Gtk.prefsAdd(p.win,p.page)
+}
+
+priv fn addGroup(mut p:Panel,title:str) needs { Gtk,std.mem.Arena } {
+    p.group = Gtk.prefGroup()
+    if title != "" { Gtk.groupTitle(p.group,translated(title)) }
+    Gtk.pageAdd(p.page,p.group)
+}
+
+priv fn addInput(mut p:Panel,key:str,title:str,text:str,w:u64,kind:u64) needs { Gtk,std.mem.Arena } {
+    Gtk.rowTitle(w,translated(title))
+    if text != "" { Gtk.rowText(w,translated(text)) }
+    Gtk.groupAdd(p.group,w)
+    p.inputs.insert(key.clone(),Input { w:w,kind:kind })
+}
+
+priv fn option(mut p:Panel,key:str,title:str,names:Vec<str>,initial:u64) needs { Gtk,std.mem.Arena } {
+    let w = Gtk.comboRow()
+    let list = Gtk.strings(0)
+    for name in names { Gtk.push(list,translated(name)) }
+    Gtk.comboModel(w,list)
+    Gtk.release(list)
+    let index = setting(p,key,initial)
+    Gtk.comboPick(w,(if index < names.len() { index } else { initial }).to_u32())
+    addInput(mut p,key,title,"",w,1)
+}
+
+priv fn flag(mut p:Panel,key:str,title:str,text:str,initial:u64) needs { Gtk,std.mem.Arena } {
+    let w = Gtk.switchRow()
+    Gtk.setSwitch(w,if setting(p,key,initial) == 1 { 1 } else { 0 })
+    addInput(mut p,key,title,text,w,0)
+}
+
+priv fn preference(p:Panel,key:str) -> u64 needs { Gtk } {
+    if p.inputs.lookup(key) is .Some(input) {
+        if input.kind == 0 { return if Gtk.switched(input.w) != 0 { 1 } else { 0 } }
+        if input.kind == 1 { return Gtk.comboPicked(input.w).to_u64() }
+        return (Gtk.spinValue(input.w)*(if key == "interval" { 1000.0 } else { 1.0 })+0.5).to_u64()
+    }
+    0
+}
+
+priv fn options(p:Panel) -> Options needs { Gtk } {
+    Options {
+        points:preference(p,"points"),mem:preference(p,"mem"),disk:preference(p,"disk"),network:preference(p,"net"),
+        dynamic:preference(p,"dynamic")==1,smooth:preference(p,"smooth")==1,sliding:preference(p,"sliding")==1,
+        kernel:preference(p,"kernel")==1,cpuMode:preference(p,"cpuMode"),cpuBottom:preference(p,"cpuBottom"),
+        middle:preference(p,"middle"),bottom:preference(p,"bottom"),composition:preference(p,"composition")==1,
+        swap:preference(p,"swap")==1,normalized:preference(p,"normalized")==1,merge:preference(p,"merge")==1,
+        muted:preference(p,"muted")==1,separators:preference(p,"separators")==1
+    }
+}
+
+priv fn serializePanel(p:Panel) -> str needs { Gtk } {
+    let data = ""
+    for k in p.inputs.keys_view() { data.push("$k=${preference(p,k)}\n") }
+    data
+}
+
+priv fn panel(dir:str) -> Panel needs { Gtk,std.mem.Arena,std.sys.Fs } {
+    let win = Gtk.hold(Gtk.prefs())
+    Gtk.prefsSearch(win,1)
+    let p = Panel { win:win,saved:loadSettings(dir) }
+    addPage(mut p,"General","mc-general-properties-symbolic")
+    addGroup(mut p,"")
+    let refreshRate = Gtk.spinRow(0.5,10.0,0.5)
+    Gtk.spinDigits(refreshRate,2)
+    Gtk.setSpin(refreshRate,setting(p,"interval",1000).to_f64()/1000.0)
+    addInput(mut p,"interval","Update Interval","In seconds",refreshRate,2)
+    addGroup(mut p,"Units")
+    let choices:Vec<str> = ["Bytes, base 1024 (MiB)","Bytes, base 1000 (MB)","Bits, base 1024 (Mibit)","Bits, base 1000 (Mbit)"]
+    option(mut p,"mem","Memory",choices,0)
+    option(mut p,"disk","Drive",choices,0)
+    option(mut p,"net","Network",choices,3)
+
+    addPage(mut p,"Performance","mc-speedometer-symbolic")
+    addGroup(mut p,"Graph Settings")
+    let points = Gtk.spinRow(10.0,600.0,10.0)
+    Gtk.setSpin(points,setting(p,"points",60).to_f64())
+    addInput(mut p,"points","Data Points","",points,2)
+    flag(mut p,"smooth","Smooth Graphs","Draw graphs as smooth line instead of jagged line",0)
+    flag(mut p,"sliding","Sliding Graphs","Animate graphs (may negatively impact performance)",0)
+    flag(mut p,"dynamic","Scale Network Graphs Dynamically","Set network graph to scale dynamically with actual usage or with channel max speed",1)
+    addGroup(mut p,"CPU")
+    option(mut p,"cpuMode","Utilization",["Overall","Logical CPUs","All threads","Stacked"],0)
+    option(mut p,"cpuBottom","Bottom graph",["None","Temperature","Clock speed","Power draw"],1)
+    flag(mut p,"kernel","Show Kernel Times","",0)
+    addGroup(mut p,"Memory")
+    flag(mut p,"composition","Show Memory Composition","",1)
+    flag(mut p,"swap","Show Swap Usage","",1)
+    addGroup(mut p,"GPU")
+    let graphs:Vec<str> = ["None","Encode / Decode","Memory","Power","Clock speed","Temperature"]
+    option(mut p,"middle","Middle graph",graphs,1)
+    option(mut p,"bottom","Bottom graph",graphs,2)
+
+    addPage(mut p,"Apps & Services","mc-overlapping-windows-symbolic")
+    addGroup(mut p,"")
+    flag(mut p,"merge","Merge Process Stats","Parent and child process stats are shown individually or merged upwards",0)
+    flag(mut p,"normalized","Scale CPU Usage to Core Count","Show CPU usage scaled to the number of available cores",0)
+    flag(mut p,"remember","Remember Sorting","Persist sorting by column across app restarts",0)
+    flag(mut p,"order","Remember Column Order","Persist the order of the columns, across app restarts",0)
+    flag(mut p,"separators","Show Column Separators","Show a separator between each column",0)
+    flag(mut p,"muted","Grey Out Zeroes","Gray out values that equal zero",0)
+
+    addPage(mut p,"Devices","computer-symbolic")
+    addGroup(mut p,"")
+    for name in ["CPU","Memory","Disk","GPU","NPU","Battery","Fan"] { flag(mut p,name,name,"",1) }
+    addGroup(mut p,"Network")
+    flag(mut p,"Network","Show Network Information","Show network information by default",1)
+    flag(mut p,"Wired","Wired","",1)
+    flag(mut p,"Wireless","Wireless","",1)
+    flag(mut p,"VPN","VPN","",1)
+    flag(mut p,"Virtual","Virtual","Docker, Multipass, Bridge",1)
+    flag(mut p,"Other","Other","Bluetooth, InfiniBand, WWAN",1)
+    p
+}

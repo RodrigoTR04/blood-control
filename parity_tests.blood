@@ -1,0 +1,249 @@
+namespace control
+
+test "NetHogs parses program paths, combines streams, ignores unknown traffic" {
+    let rates:Map<u64,u64> = Map.new()
+    traceTraffic(mut rates,"/usr/bin/example program/77/1000\t1.500\t2.000")
+    traceTraffic(mut rates,"/bin/example/77/1000\t1\t0")
+    traceTraffic(mut rates,"unknown TCP/0/0\t500\t1")
+    assert rates.len() == 1
+    assert rates.lookup(77) == .Some(4608)
+}
+
+test "TCP counters key by endpoint and prime only new sockets" {
+    let first = "ESTAB 0 0 A B users:((pid=13,fd=1))\n\t cubic bytes_sent:100 bytes_received:50"
+    let prior:Map<str,u64> = Map.new()
+    let next:Map<str,u64> = Map.new()
+    let empty:Map<str,u64> = Map.new()
+    let initial = tcp(first,empty,mut prior,1000)
+    assert initial.lookup(13) == .Some(0)
+    let second = first.replace("sent:100","sent:200")
+    let sample = tcp("$second\n${first.replace("A B","C D")}",prior,mut next,500)
+    assert sample.lookup(13) == .Some(200)
+    assert next.len() == 2
+}
+
+test "DRM aliases do not double count shared client handles" {
+    let text = "drm-client-id: 1\ndrm-pdev: 01:00.0\ndrm-memory-vram: 256 KiB\ndrm-engine-render: 150000000 ns\ndrm-engine-video: 10000000 ns"
+    let seen:Set<str> = Set.new()
+    let active:Map<str,u64> = Map.new()
+    let old:Map<str,u64> = Map.new()
+    old.insert("drm-01:00.0/1-drm-engine-render:",50000000)
+    let client = drmClient(text,mut seen,old,mut active,500)
+    assert client.gpu == 20
+    assert client.memory == 262144
+    assert client.decode == 0
+    assert drmClient(text,mut seen,old,mut active,500).memory == 0
+}
+
+test "NPU utilization uses microsecond increments, capped at full load" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/sys/class/accel/accel0/device/freq")?
+        let p = "/sys/class/accel/accel0/device"
+        std.sys.write_text("$p/uevent","DRIVER=intel_vpu\nPCI_SLOT_NAME=0000:00:0b.0")?
+        std.sys.write_text("$p/npu_busy_time_us","1000")?
+        std.sys.write_text("$p/freq/current_freq","1566")?
+        std.sys.write_text("$p/npu_memory_utilization","1048576")?
+        let s = Sample {elapsed:200}
+        provide { std.sys.SystemProcess } {
+            accelerators(mut s)
+            assert s.meters[0].label == "0%"
+            assert s.meters[0].stats.contains("1566")
+            std.sys.write_text("$p/npu_busy_time_us","101000")?
+            accelerators(mut s)
+            assert s.meters[1].label == "50%"
+            std.sys.write_text("$p/npu_busy_time_us","600000")?
+            accelerators(mut s)
+            assert s.meters[2].label == "100%"
+        }
+    }
+}
+
+test "memory disk and network scales have independent unit bases" {
+    assert units(1024,0) == "1.0 KiB"
+    assert units(1000,1) == "1.0 kB"
+    assert units(128,2) == "1.0 Kibit"
+    assert units(125,3) == "1.0 kbit"
+}
+
+test "shortening chart history truncates old samples in one update" {
+    let h:Vec<u64> = []
+    for i in 0..650 { history(mut h,i,600) }
+    assert h.len() == 600
+    history(mut h,650,10)
+    assert h.len() == 10
+    assert h[0] == 641
+    assert h[9] == 650
+}
+
+test "weekly battery history uses a fixed time axis and current sample" {
+    let h = weekly("100000 99.0 charging\n200000 42.0 discharging\n300000 0 unknown\n999999 10 charging",704800,13)
+    assert h.len() == 169
+    assert h[0] == 99
+    assert h[100] == 42
+    assert h[168] == 13
+    assert weekly("",1000000,50).len() == 0
+}
+
+test "tree merge includes each descendant exactly once and folds siblings independently" {
+    let rows:Vec<Row> = [
+        Row {id:"r",pid:1,name:"Root",cpu:1}
+        Row {id:"a",pid:2,parent:1,name:"Child",cpu:3}
+        Row {id:"b",pid:3,parent:2,name:"Grandchild",cpu:5}
+        Row {id:"c",pid:4,parent:1,name:"Other",cpu:2}
+    ]
+    let hidden:Set<str> = Set.new()
+    let _ = hidden.insert("a")
+    let treeRows = processTree(tree(rows),hidden,true,true)
+    assert treeRows.len() == 3
+    assert treeRows[0].cpu == 11
+    assert treeRows[1].cpu == 8
+    assert treeRows[2].cpu == 2
+}
+
+test "service resource totals distinguish user and system units" {
+    let services = parseServices("test.service loaded active running Test",true)
+    let tasks:Vec<Row> = [
+        Row {id:"1",name:"proc",unit:"test.service",net:1234,swap:12,gpu:7}
+        Row {id:"2",name:"proc",unit:"test.service",net:100,userUnit:true}
+    ]
+    attachServices(mut services,tasks,false)
+    assert services[0].net == 1234
+    assert services[0].gpu == 7
+    assert services[0].swap == 12
+}
+
+test "PID 1 and the monitor reject actions before any system call to signal" {
+    provide { std.sys.Host,Linux } {
+        let init = Row {id:"test",pid:1,name:"init"}
+        assert sendSignal(init,"Pause") == "Protected process"
+        let monitor = Row {id:"test",pid:Linux.self_id().to_u64(),name:"monitor"}
+        assert sendSignal(monitor,"Stop") == "Protected process"
+    }
+}
+
+test "service filters classify failures and distinguish enabled stopped units" {
+    let rows = parseServices("one.service loaded active running One\ntwo.service loaded failed failed Two\nthree.service loaded inactive dead Three",true)
+    let files:Map<str,str> = Map.new()
+    files.insert("three.service","enabled")
+    files.insert("four.service","disabled")
+    files.insert("five.service","alias")
+    reconcileUnits(mut rows,files,true)
+    assert rows.len()==4
+    for i in 0..4 { assert serviceState(rows[i])==i }
+    assert rows[3].userUnit
+}
+
+test "fuzzy lookup tolerates edits and handles Unicode" {
+    assert fuzzy("process","procss")
+    assert fuzzy("monitor","nito")
+    assert fuzzy("memória","memoria")
+    assert !fuzzy("monitor","systemd")
+}
+
+test "disk protection rejects root and boot disks independently of partition ordering" {
+    let mounts = "/dev/sda2 /boot ext4 rw 0 0\n/dev/sda3 / btrfs rw 0 0\n/dev/sdb1 /run/media/usb ext4 rw 0 0"
+    assert protectedMount(["sda3","sda"],mounts)
+    assert protectedMount(["sda2"],mounts)
+    assert !protectedMount(["sdb","sdb1"],mounts)
+    assert !protectedMount(["sda30"],mounts)
+}
+
+test "memory composition separates dirty, available and free pages" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/proc")?
+        std.sys.write_text("/proc/meminfo","MemTotal: 1000 kB\nMemAvailable: 600 kB\nMemFree: 100 kB\nDirty: 30 kB")?
+        let s = Sample {}
+        memory(mut s)
+        let parts = s.meters[0].composition
+        assert parts[0]==409600
+        assert parts[1]==30720
+        assert parts[2]==481280
+        assert parts[3]==102400
+    }
+}
+
+test "sidebar reset preserves order while eliminating empty entries" {
+    let result = exceptKey(["","cpu","ram","cpu","disk-a"],"ram")
+    assert result.len()==2
+    assert result[0]=="cpu"
+    assert result[1]=="disk-a"
+}
+
+test "saved column layouts are accepted only when complete" {
+    assert parseLayout("1 0 1 0 2 101",3) is .Some(v) && v[1] == 0 && v[5] == 101
+    assert parseLayout("1 0 1 0 2 2",3) is .None
+    assert parseLayout("1 0 1 0 2",3) is .None
+    assert parseLayout("3 0 1 0 1 2",3) is .None
+    assert parseLayout("1 0 1 0 2 201",3) is .None
+}
+
+test "auxiliary readings keep independent histories" {
+    let s = Sample {}
+    let m = Meter {key:"cpu",title:"",color:"",model:"",label:"",subtitle:"",stats:""}
+    m.channels.insert("Temperature",[65])
+    record(mut s,m.clone(),10,2)
+    s.previous = std.mem.take(mut s.meters)
+    m.channels.insert("Temperature",[67])
+    record(mut s,move m,30,3)
+    let temps = s.meters[0].channels.lookup("Temperature") ?? []
+    assert temps.len()==2
+    assert temps[0]==65 && temps[1]==67
+}
+
+test "process resource units and normalization follow preferences" {
+    let r = Row {id:"p",pid:33,name:"process",cpu:200,ram:1024,net:125,io:1000,swap:512,gpu:3,vram:2048}
+    let values = rowText(r,Options {normalized:true,disk:1,network:3},8)
+    assert values.len() == columnNames().len()
+    assert values[2]=="25%"
+    assert values[3]=="1.0 KiB"
+    assert values[4]=="512 B"
+    assert values[5]=="1.0 kB/s"
+    assert values[6]=="1.0 kbit/s"
+    assert values[8]=="2.0 KiB"
+}
+
+test "background portal flags are scoped to exact desktop IDs" {
+    let apps = backgroundApps("aa{sv} 2 1 \"app_id\" s \"com.example.A\" 2 \"message\" s \"Copying\" \"app_id\" s \"com.example.B\"")
+    assert apps.contains("com.example.A")
+    assert apps.contains("com.example.B")
+    assert !apps.contains("com.example")
+    assert backgroundApps("Error: unavailable").len()==0
+}
+
+test "sorting reverses values but keeps ties in name order" {
+    let rows:Vec<Row> = [Row {id:"1",name:"beta",cpu:5},Row {id:"2",name:"Alpha",cpu:5},Row {id:"3",name:"top",cpu:9}]
+    sortRows(mut rows,2,true)
+    assert rows[0].name=="top" && rows[1].name=="Alpha" && rows[2].name=="beta"
+    sortRows(mut rows,2,false)
+    assert rows[0].name=="Alpha" && rows[2].name=="top"
+    sortRows(mut rows,0,true)
+    assert rows[0].name=="top" && rows[2].name=="Alpha"
+}
+
+test "row identity separates managers and application children" {
+    let unit = Row {id:"a.service",name:"a.service"}
+    let user = Row {id:"a.service",name:"a.service",userUnit:true}
+    assert rowKey(unit) != rowKey(user)
+    assert foldKey(unit) != foldKey(user)
+    let task = Row {id:"3-4",pid:3,name:"example"}
+    let child = task.clone()
+    child.appChild = true
+    assert rowKey(task) != rowKey(child)
+    assert rowText(task,Options {},1)[1]=="3"
+    let other = child.clone()
+    other.owner = "org.b"
+    assert rowKey(other) != rowKey(child)
+}
+
+test "only actions that take something away ask for confirmation" {
+    for verb in ["Stop","Force Stop","Pause","Restart","Disable","Hang Up"] { assert needsConsent(verb) }
+    for verb in ["Start","Resume","Enable"] { assert !needsConsent(verb) }
+}
+
+test "resources of same-named units stay with their manager" {
+    let rows:Vec<Row> = [Row {id:"x.service",name:"x"},Row {id:"x.service",name:"x",userUnit:true}]
+    let tasks:Vec<Row> = [Row {id:"1",name:"p",unit:"x.service",cpu:4},Row {id:"2",name:"q",unit:"x.service",cpu:9,userUnit:true}]
+    attachServices(mut rows,tasks,false)
+    attachServices(mut rows,tasks,true)
+    assert rows[0].cpu==4 && rows[1].cpu==9
+}

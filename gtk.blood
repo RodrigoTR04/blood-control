@@ -1,0 +1,550 @@
+namespace control
+
+// GTK owns child widgets. The main loop keeps its window alive until hidden.
+priv extern service Gtk {
+    @c_symbol("control_clicked")
+    fn onClick() -> std.ffi.CFn<fn(u64,u64)>
+    @c_symbol("control_answer")
+    fn onAnswer() -> std.ffi.CFn<fn(u64,std.ffi.CStr,u64)>
+    @c_symbol("control_setup")
+    fn onSetup() -> std.ffi.CFn<fn(u64,u64,u64)>
+    @c_symbol("control_bind")
+    fn onBind() -> std.ffi.CFn<fn(u64,u64,u64)>
+    @c_symbol("control_unbind")
+    fn onUnbind() -> std.ffi.CFn<fn(u64,u64,u64)>
+    @c_symbol("control_fold")
+    fn onFold() -> std.ffi.CFn<fn(u64,u64)>
+    @c_symbol("control_activate")
+    fn onActivate() -> std.ffi.CFn<fn(u64,u32,u64)>
+    @c_symbol("control_copy")
+    fn onCopy() -> std.ffi.CFn<fn(u64,u64)>
+    @c_symbol("control_free")
+    fn onFree() -> std.ffi.CFn<fn(u64)>
+    fn button_new() -> u64 = "gtk_button_new"
+    fn buttonChild(w:u64,c:u64) = "gtk_button_set_child"
+    fn check(t:std.ffi.CStr) -> u64 = "gtk_check_button_new_with_label"
+    fn checked(w:u64) -> i32 = "gtk_check_button_get_active"
+    fn setCheck(w:u64,on:i32) = "gtk_check_button_set_active"
+    fn checkGroup(w:u64,other:u64) = "gtk_check_button_set_group"
+    fn menuButton() -> u64 = "gtk_menu_button_new"
+    fn menuIcon(w:u64,name:std.ffi.CStr) = "gtk_menu_button_set_icon_name"
+    fn menuChild(w:u64,c:u64) = "gtk_menu_button_set_child"
+    fn menuPopover(w:u64,p:u64) = "gtk_menu_button_set_popover"
+    fn menuOpen(w:u64) = "gtk_menu_button_popup"
+    fn popArrow(w:u64,on:i32) = "gtk_popover_set_has_arrow"
+    fn separator(vertical:i32) -> u64 = "gtk_separator_new"
+    fn selectionMode(l:u64,mode:i32) = "gtk_list_box_set_selection_mode"
+    fn overlayChild(w:u64,c:u64) = "gtk_overlay_set_child"
+    fn targetable(w:u64,on:i32) = "gtk_widget_set_can_target"
+    fn words(w:u64,key:std.ffi.CStr) -> std.ffi.CStr = "g_object_get_data"
+    fn first(w:u64) -> u64 = "gtk_widget_get_first_child"
+    fn next(w:u64) -> u64 = "gtk_widget_get_next_sibling"
+    fn boxRemove(b:u64,w:u64) = "gtk_box_remove"
+    fn halign(w:u64,a:i32) = "gtk_widget_set_halign"
+    fn valign(w:u64,a:i32) = "gtk_widget_set_valign"
+    fn marginStart(w:u64,n:i32) = "gtk_widget_set_margin_start"
+    fn opacity(w:u64,x:f64) = "gtk_widget_set_opacity"
+    fn overflow(w:u64,mode:i32) = "gtk_widget_set_overflow"
+    fn mapped(w:u64) -> i32 = "gtk_widget_get_mapped"
+    fn grid() -> u64 = "gtk_grid_new"
+    fn orient(w:u64,vertical:i32) = "gtk_orientable_set_orientation"
+    fn gridAt(g:u64,w:u64,x:i32,y:i32,cols:i32,rows:i32) = "gtk_grid_attach"
+    fn gridGap(g:u64,n:i32) = "gtk_grid_set_column_spacing"
+    fn gridRows(g:u64,n:u32) = "gtk_grid_set_row_spacing"
+    fn gridEven(g:u64,on:i32) = "gtk_grid_set_column_homogeneous"
+    fn wrapMode(w:u64,mode:i32) = "gtk_label_set_wrap_mode"
+    fn naturalWrap(w:u64,mode:i32) = "gtk_label_set_natural_wrap_mode"
+    fn maxChars(w:u64,n:i32) = "gtk_label_set_max_width_chars"
+    fn bar_new() -> u64 = "gtk_progress_bar_new"
+    fn fraction(w:u64,x:f64) = "gtk_progress_bar_set_fraction"
+    fn placeholder(w:u64,t:std.ffi.CStr) = "gtk_search_entry_set_placeholder_text"
+    fn setQuery(w:u64,t:std.ffi.CStr) = "gtk_editable_set_text"
+    fn iconTheme(display:u64) -> u64 = "gtk_icon_theme_get_for_display"
+    fn iconPath(theme:u64,path:std.ffi.CStr) = "gtk_icon_theme_add_search_path"
+    fn windowIcon(name:std.ffi.CStr) = "gtk_window_set_default_icon_name"
+    fn iconSize(w:u64,n:i32) = "gtk_image_set_pixel_size"
+    fn addRounded(p:u64,r:Rounded) = "gsk_path_builder_add_rounded_rect"
+    fn clipRounded(canvas:u64,r:Rounded) = "gtk_snapshot_push_rounded_clip"
+    fn storeOwned(w:u64,key:std.ffi.CStr,data:u64,free:u64) = "g_object_set_data_full"
+    fn duplicate(t:std.ffi.CStr) -> u64 = "g_strdup"
+    fn freeText(p:u64) = "g_free"
+    fn hold(o:u64) -> u64 = "g_object_ref_sink"
+
+    fn columnView(selection:u64) -> u64 = "gtk_column_view_new"
+    fn columnNew(title:std.ffi.CStr,factory:u64) -> u64 = "gtk_column_view_column_new"
+    fn columnAdd(view:u64,col:u64) = "gtk_column_view_append_column"
+    fn columnPlace(view:u64,pos:u32,col:u64) = "gtk_column_view_insert_column"
+    fn columns(view:u64) -> u64 = "gtk_column_view_get_columns"
+    fn columnTitle(col:u64,t:std.ffi.CStr) = "gtk_column_view_column_set_title"
+    fn columnShow(col:u64,on:i32) = "gtk_column_view_column_set_visible"
+    fn columnShown(col:u64) -> i32 = "gtk_column_view_column_get_visible"
+    fn columnWidth(col:u64,n:i32) = "gtk_column_view_column_set_fixed_width"
+    fn columnExpand(col:u64,on:i32) = "gtk_column_view_column_set_expand"
+    fn columnResize(col:u64,on:i32) = "gtk_column_view_column_set_resizable"
+    fn columnSorter(col:u64,sorter:u64) = "gtk_column_view_column_set_sorter"
+    fn columnRules(view:u64,on:i32) = "gtk_column_view_set_show_column_separators"
+    fn columnsMove(view:u64,on:i32) = "gtk_column_view_set_reorderable"
+    fn sorter(view:u64) -> u64 = "gtk_column_view_get_sorter"
+    fn sorterColumn(sorter:u64) -> u64 = "gtk_column_view_sorter_get_primary_sort_column"
+    fn sorterOrder(sorter:u64) -> i32 = "gtk_column_view_sorter_get_primary_sort_order"
+    fn sortBy(view:u64,col:u64,order:i32) = "gtk_column_view_sort_by_column"
+    fn sorterNew(cmp:u64,data:u64,free:u64) -> u64 = "gtk_custom_sorter_new"
+    fn factory() -> u64 = "gtk_signal_list_item_factory_new"
+    fn selection(model:u64) -> u64 = "gtk_single_selection_new"
+    fn autoselect(s:u64,on:i32) = "gtk_single_selection_set_autoselect"
+    fn canUnselect(s:u64,on:i32) = "gtk_single_selection_set_can_unselect"
+    fn chosen(s:u64) -> u32 = "gtk_single_selection_get_selected"
+    fn choose(s:u64,pos:u32) = "gtk_single_selection_set_selected"
+    fn item(model:u64,pos:u32) -> u64 = "g_list_model_get_item"
+    fn dropAt(model:u64,pos:u32) = "gtk_string_list_remove"
+    fn cellItem(li:u64) -> u64 = "gtk_list_item_get_item"
+    fn cellChild(li:u64) -> u64 = "gtk_list_item_get_child"
+    fn setCell(li:u64,w:u64) = "gtk_list_item_set_child"
+    fn cellPos(li:u64) -> u32 = "gtk_list_item_get_position"
+
+    fn title(w:u64,t:std.ffi.CStr) = "gtk_window_set_title"
+    fn adwWindow() -> u64 = "adw_window_new"
+    fn adwContent(w:u64,c:u64) = "adw_window_set_content"
+    fn breakpoint(cond:u64) -> u64 = "adw_breakpoint_new"
+    fn condition(t:std.ffi.CStr) -> u64 = "adw_breakpoint_condition_parse"
+    fn addBreakpoint(w:u64,b:u64) = "adw_window_add_breakpoint"
+    fn atBreakpoint(w:u64) -> u64 = "adw_window_get_current_breakpoint"
+    fn openDialog(w:u64) -> u64 = "adw_window_get_visible_dialog"
+    fn toastArea() -> u64 = "adw_toast_overlay_new"
+    fn toastChild(o:u64,c:u64) = "adw_toast_overlay_set_child"
+    fn toastNew(t:std.ffi.CStr) -> u64 = "adw_toast_new"
+    fn toastPlain(t:u64,markup:i32) = "adw_toast_set_use_markup"
+    fn toastAdd(o:u64,t:u64) = "adw_toast_overlay_add_toast"
+    fn shell() -> u64 = "adw_toolbar_view_new"
+    fn shellTop(v:u64,w:u64) = "adw_toolbar_view_add_top_bar"
+    fn shellBottom(v:u64,w:u64) = "adw_toolbar_view_add_bottom_bar"
+    fn shellContent(v:u64,w:u64) = "adw_toolbar_view_set_content"
+    fn winTitle(t:std.ffi.CStr,sub:std.ffi.CStr) -> u64 = "adw_window_title_new"
+    fn startButtons(b:u64,on:i32) = "adw_header_bar_set_show_start_title_buttons"
+    fn endButtons(b:u64,on:i32) = "adw_header_bar_set_show_end_title_buttons"
+    fn dialog() -> u64 = "adw_dialog_new"
+    fn dialogTitle(d:u64,t:std.ffi.CStr) = "adw_dialog_set_title"
+    fn dialogChild(d:u64,c:u64) = "adw_dialog_set_child"
+    fn dialogWidth(d:u64,n:i32) = "adw_dialog_set_content_width"
+    fn dialogHeight(d:u64,n:i32) = "adw_dialog_set_content_height"
+    fn dialogShow(d:u64,parent:u64) = "adw_dialog_present"
+    fn dialogClose(d:u64) -> i32 = "adw_dialog_close"
+    fn alert(title:std.ffi.CStr,body:std.ffi.CStr) -> u64 = "adw_alert_dialog_new"
+    fn alertAdd(d:u64,id:std.ffi.CStr,t:std.ffi.CStr) = "adw_alert_dialog_add_response"
+    fn alertLook(d:u64,id:std.ffi.CStr,look:i32) = "adw_alert_dialog_set_response_appearance"
+    fn alertDefault(d:u64,id:std.ffi.CStr) = "adw_alert_dialog_set_default_response"
+    fn alertClose(d:u64,id:std.ffi.CStr) = "adw_alert_dialog_set_close_response"
+    fn prefs() -> u64 = "adw_preferences_dialog_new"
+    fn prefsAdd(d:u64,page:u64) = "adw_preferences_dialog_add"
+    fn prefsSearch(d:u64,on:i32) = "adw_preferences_dialog_set_search_enabled"
+    fn prefPage() -> u64 = "adw_preferences_page_new"
+    fn pageTitle(p:u64,t:std.ffi.CStr) = "adw_preferences_page_set_title"
+    fn pageIcon(p:u64,t:std.ffi.CStr) = "adw_preferences_page_set_icon_name"
+    fn pageAdd(p:u64,g:u64) = "adw_preferences_page_add"
+    fn prefGroup() -> u64 = "adw_preferences_group_new"
+    fn groupTitle(g:u64,t:std.ffi.CStr) = "adw_preferences_group_set_title"
+    fn groupText(g:u64,t:std.ffi.CStr) = "adw_preferences_group_set_description"
+    fn groupAdd(g:u64,w:u64) = "adw_preferences_group_add"
+    fn actionRow() -> u64 = "adw_action_row_new"
+    fn rowPlain(r:u64,markup:i32) = "adw_preferences_row_set_use_markup"
+    fn rowTitle(r:u64,t:std.ffi.CStr) = "adw_preferences_row_set_title"
+    fn rowText(r:u64,t:std.ffi.CStr) = "adw_action_row_set_subtitle"
+    fn rowSuffix(r:u64,w:u64) = "adw_action_row_add_suffix"
+    fn switchRow() -> u64 = "adw_switch_row_new"
+    fn switched(r:u64) -> i32 = "adw_switch_row_get_active"
+    fn setSwitch(r:u64,on:i32) = "adw_switch_row_set_active"
+    fn comboRow() -> u64 = "adw_combo_row_new"
+    fn comboModel(r:u64,m:u64) = "adw_combo_row_set_model"
+    fn comboPicked(r:u64) -> u32 = "adw_combo_row_get_selected"
+    fn comboPick(r:u64,i:u32) = "adw_combo_row_set_selected"
+    fn spinRow(low:f64,high:f64,step:f64) -> u64 = "adw_spin_row_new_with_range"
+    fn spinDigits(r:u64,n:u32) = "adw_spin_row_set_digits"
+    fn spinValue(r:u64) -> f64 = "adw_spin_row_get_value"
+    fn setSpin(r:u64,x:f64) = "adw_spin_row_set_value"
+    fn status() -> u64 = "adw_status_page_new"
+    fn statusIcon(p:u64,t:std.ffi.CStr) = "adw_status_page_set_icon_name"
+    fn statusTitle(p:u64,t:std.ffi.CStr) = "adw_status_page_set_title"
+    fn statusText(p:u64,t:std.ffi.CStr) = "adw_status_page_set_description"
+    fn about() -> u64 = "adw_about_dialog_new"
+    fn aboutName(d:u64,t:std.ffi.CStr) = "adw_about_dialog_set_application_name"
+    fn aboutIcon(d:u64,t:std.ffi.CStr) = "adw_about_dialog_set_application_icon"
+    fn aboutVersion(d:u64,t:std.ffi.CStr) = "adw_about_dialog_set_version"
+    fn aboutBy(d:u64,t:std.ffi.CStr) = "adw_about_dialog_set_developer_name"
+    fn aboutText(d:u64,t:std.ffi.CStr) = "adw_about_dialog_set_comments"
+    fn aboutSite(d:u64,t:std.ffi.CStr) = "adw_about_dialog_set_website"
+    fn aboutLicense(d:u64,kind:i32) = "adw_about_dialog_set_license_type"
+
+    @c_symbol("control_pressed")
+    fn onPress() -> std.ffi.CFn<fn(u64,i32,f64,f64,u64)>
+    @c_symbol("control_dragged")
+    fn onDrag() -> std.ffi.CFn<fn(u64,f64,f64,u64)>
+    fn connect(w:u64,name:std.ffi.CStr,fnptr:u64,data:u64,free:u64,flags:u32) -> u64 = "g_signal_connect_data"
+    fn click() -> u64 = "gtk_gesture_click_new"
+    fn drag() -> u64 = "gtk_gesture_drag_new"
+    fn button(g:u64,n:u32) = "gtk_gesture_single_set_button"
+    fn which(g:u64) -> u32 = "gtk_gesture_single_get_current_button"
+    fn rowAt(list:u64,y:i32) -> u64 = "gtk_list_box_get_row_at_y"
+    fn pickAt(box:u64,x:f64,y:f64,flags:u32) -> u64 = "gtk_widget_pick"
+    fn origin(g:u64,mut x:f64,mut y:f64) -> i32 = "gtk_gesture_drag_get_start_point"
+    fn popover() -> u64 = "gtk_popover_new"
+    fn setParent(w:u64,parent:u64) = "gtk_widget_set_parent"
+    fn detach(w:u64) = "gtk_widget_unparent"
+    fn popChild(w:u64,child:u64) = "gtk_popover_set_child"
+    fn pointAt(w:u64,pos:Anchor) = "gtk_popover_set_pointing_to"
+    fn popup(w:u64) = "gtk_popover_popup"
+    fn dismiss(w:u64) = "gtk_popover_popdown"
+    fn snapshot() -> u64 = "gtk_snapshot_new"
+    fn render(canvas:u64,size:Extent) -> u64 = "gtk_snapshot_free_to_paintable"
+    fn parseColor(mut color:Color,name:std.ffi.CStr) -> i32 = "gdk_rgba_parse"
+    fn rect(canvas:u64,color:Color,bounds:Area) = "gtk_snapshot_append_color"
+    fn clip(canvas:u64,bounds:Area) = "gtk_snapshot_push_clip"
+    fn popClip(canvas:u64) = "gtk_snapshot_pop"
+    fn stroke(canvas:u64,path:u64,stroke:u64,color:Color) = "gtk_snapshot_append_stroke"
+    fn fill(canvas:u64,path:u64,rule:i32,color:Color) = "gtk_snapshot_append_fill"
+    fn path() -> u64 = "gsk_path_builder_new"
+    fn moveTo(p:u64,x:f32,y:f32) = "gsk_path_builder_move_to"
+    fn lineTo(p:u64,x:f32,y:f32) = "gsk_path_builder_line_to"
+    fn curveTo(p:u64,x1:f32,y1:f32,x2:f32,y2:f32,x:f32,y:f32) = "gsk_path_builder_cubic_to"
+    fn closePath(p:u64) = "gsk_path_builder_close"
+    fn addRect(p:u64,b:Area) = "gsk_path_builder_add_rect"
+    fn toPath(p:u64) -> u64 = "gsk_path_builder_to_path"
+    fn freePath(p:u64) = "gsk_path_unref"
+    fn freeBuilder(p:u64) = "gsk_path_builder_unref"
+    fn pen(width:f32) -> u64 = "gsk_stroke_new"
+    fn dash(pen:u64,pattern:[f32]) = "gsk_stroke_set_dash"
+    fn freePen(pen:u64) = "gsk_stroke_free"
+    fn bind(domain:std.ffi.CStr,path:std.ffi.CStr) -> u64 = "bindtextdomain"
+    fn trn(domain:std.ffi.CStr,one:std.ffi.CStr,many:std.ffi.CStr,n:u64) -> std.ffi.CStr = "dngettext"
+    fn tr(domain:std.ffi.CStr,msg:std.ffi.CStr) -> std.ffi.CStr = "dgettext"
+    fn strings(v:u64) -> u64 = "gtk_string_list_new"
+    fn push(list:u64,t:std.ffi.CStr) = "gtk_string_list_append"
+    fn unstyle(w:u64,t:std.ffi.CStr) = "gtk_widget_remove_css_class"
+    fn tip(w:u64,t:std.ffi.CStr) = "gtk_widget_set_tooltip_text"
+    fn focusable(w:u64,on:i32) = "gtk_widget_set_focusable"
+    fn focus(w:u64) -> i32 = "gtk_widget_grab_focus"
+    fn clipboard(w:u64) -> u64 = "gtk_widget_get_clipboard"
+    fn copy(c:u64,t:std.ffi.CStr) = "gdk_clipboard_set_text"
+    fn parent(w:u64) -> u64 = "gtk_widget_get_parent"
+    fn maximized(w:u64) -> i32 = "gtk_window_is_maximized"
+    fn maximize(w:u64) = "gtk_window_maximize"
+    fn controller() -> u64 = "gtk_shortcut_controller_new"
+    fn scope_mode(c:u64,scope_id:i32) = "gtk_shortcut_controller_set_scope"
+    fn trigger(t:std.ffi.CStr) -> u64 = "gtk_shortcut_trigger_parse_string"
+    @c_symbol("control_shortcut")
+    fn callback() -> std.ffi.CFn<fn(u64,u64,u64) -> i32>
+    fn action(cb:std.ffi.CFn<fn(u64,u64,u64) -> i32>,data:u64,release:u64) -> u64 = "gtk_callback_action_new"
+    fn store(w:u64,key:std.ffi.CStr,data:u64) = "g_object_set_data"
+    fn fetch(w:u64,key:std.ffi.CStr) -> u64 = "g_object_get_data"
+    fn shortcut(trigger:u64,action:u64) -> u64 = "gtk_shortcut_new"
+    fn register(c:u64,shortcut:u64) = "gtk_shortcut_controller_add_shortcut"
+    fn attach(w:u64,c:u64) = "gtk_widget_add_controller"
+    fn seat(display:u64) -> u64 = "gdk_display_get_default_seat"
+    fn keyboard(seat:u64) -> u64 = "gdk_seat_get_keyboard"
+    fn mods(keyboard:u64) -> u32 = "gdk_device_get_modifier_state"
+    fn uri(parent:u64,uri:std.ffi.CStr,time:u32) = "gtk_show_uri"
+    fn init() = "adw_init"
+    fn iterate(ctx:u64,block:i32) -> i32 = "g_main_context_iteration"
+    fn sleep(us:u64) = "g_usleep"
+    fn sensitive(w:u64,on:i32) = "gtk_widget_set_sensitive"
+    fn launch(command:std.ffi.CStr,error:u64) -> i32 = "g_spawn_command_line_async"
+    fn dimensions(w:u64,mut x:i32,mut y:i32) = "gtk_window_get_default_size"
+    fn resize(w:u64,x:i32,y:i32) = "gtk_window_set_default_size"
+    fn hide_close(w:u64,on:i32) = "gtk_window_set_hide_on_close"
+    fn present(w:u64) = "gtk_window_present"
+    fn destroy(w:u64) = "gtk_window_destroy"
+    fn bar() -> u64 = "adw_header_bar_new"
+    fn center(b:u64,w:u64) = "adw_header_bar_set_title_widget"
+    fn start(b:u64,w:u64) = "adw_header_bar_pack_start"
+    fn end(b:u64,w:u64) = "adw_header_bar_pack_end"
+    fn box_new(vertical:i32,gap:i32) -> u64 = "gtk_box_new"
+    fn add(b:u64,w:u64) = "gtk_box_append"
+    fn label(t:std.ffi.CStr) -> u64 = "gtk_label_new"
+    fn text(w:u64,t:std.ffi.CStr) = "gtk_label_set_text"
+    fn align(w:u64,x:f32) = "gtk_label_set_xalign"
+    fn ellipsis(w:u64,m:i32) = "gtk_label_set_ellipsize"
+    fn wrap(w:u64,on:i32) = "gtk_label_set_wrap"
+    fn selectable(w:u64,on:i32) = "gtk_label_set_selectable"
+    fn app(id:std.ffi.CStr) -> u64 = "g_desktop_app_info_new"
+    fn appName(app:u64) -> std.ffi.CStr = "g_app_info_get_display_name"
+    fn appIcon(app:u64) -> u64 = "g_app_info_get_icon"
+    fn image() -> u64 = "gtk_image_new"
+    fn setIcon(w:u64,icon:u64) = "gtk_image_set_from_gicon"
+    fn setName(w:u64,name:std.ffi.CStr) = "gtk_image_set_from_icon_name"
+    fn icon(w:u64,name:std.ffi.CStr) = "gtk_button_set_icon_name"
+    fn buttonText(w:u64,name:std.ffi.CStr) = "gtk_button_set_label"
+    fn toggle(t:std.ffi.CStr) -> u64 = "gtk_toggle_button_new_with_label"
+    fn active(w:u64) -> i32 = "gtk_toggle_button_get_active"
+    fn set(w:u64,on:i32) = "gtk_toggle_button_set_active"
+    fn group(w:u64,other:u64) = "gtk_toggle_button_set_group"
+    fn search() -> u64 = "gtk_search_entry_new"
+    fn query(w:u64) -> std.ffi.CStr = "gtk_editable_get_text"
+    fn scroll() -> u64 = "gtk_scrolled_window_new"
+    fn policy(w:u64,x:i32,y:i32) = "gtk_scrolled_window_set_policy"
+    fn child(w:u64,c:u64) = "gtk_scrolled_window_set_child"
+    fn list() -> u64 = "gtk_list_box_new"
+    fn append(w:u64,c:u64) = "gtk_list_box_append"
+    fn remove(w:u64,c:u64) = "gtk_list_box_remove"
+    fn row(w:u64,i:i32) -> u64 = "gtk_list_box_get_row_at_index"
+    fn index(r:u64) -> i32 = "gtk_list_box_row_get_index"
+    fn selected(w:u64) -> u64 = "gtk_list_box_get_selected_row"
+    fn select(w:u64,r:u64) = "gtk_list_box_select_row"
+    fn show(w:u64,on:i32) = "gtk_widget_set_visible"
+    fn visible(w:u64) -> i32 = "gtk_widget_get_visible"
+    fn expand(w:u64,on:i32) = "gtk_widget_set_hexpand"
+    fn grow(w:u64,on:i32) = "gtk_widget_set_vexpand"
+    fn size(w:u64,x:i32,y:i32) = "gtk_widget_set_size_request"
+    fn width(w:u64) -> i32 = "gtk_widget_get_width"
+    fn height(w:u64) -> i32 = "gtk_widget_get_height"
+    fn style(w:u64,name:std.ffi.CStr) = "gtk_widget_add_css_class"
+    fn css() -> u64 = "gtk_css_provider_new"
+    fn load(css:u64,t:std.ffi.CStr,len:i64) = "gtk_css_provider_load_from_data"
+    fn display() -> u64 = "gdk_display_get_default"
+    fn install(d:u64,p:u64,priority:u32) = "gtk_style_context_add_provider_for_display"
+    fn overlay() -> u64 = "gtk_overlay_new"
+    fn layer_picture(w:u64,pic:u64) = "gtk_overlay_add_overlay"
+    fn picture() -> u64 = "gtk_picture_new"
+    fn fit(w:u64,on:i32) = "gtk_picture_set_keep_aspect_ratio"
+    fn paint(w:u64,texture:u64) = "gtk_picture_set_paintable"
+    fn release(o:u64) = "g_object_unref"
+    fn manager() -> u64 = "adw_style_manager_get_default"
+    fn theme(m:u64,scheme:i32) = "adw_style_manager_set_color_scheme"
+}
+
+priv fn cstr(t:str) -> std.ffi.CStr needs { std.mem.Arena } {
+    std.ffi.CStr.from_str(t) ?? c""
+}
+
+priv fn label(t:str,style:str) -> u64 needs { Gtk,std.mem.Arena } {
+    let w = Gtk.label(translated(t))
+    Gtk.align(w,0.0)
+    if style != "" { Gtk.style(w,cstr(style)) }
+    w
+}
+
+// Buttons record a click on themselves. The main loop consumes it with pop.
+priv fn wire(w:u64) needs { Gtk } { let _ = Gtk.connect(w,c"clicked",Gtk.onClick().raw(),w,0,0) }
+
+@c_fn("control_clicked")
+pub fn control_clicked(_w:u64,target:u64) { provide { Gtk } { Gtk.store(target,c"hit",1) } }
+
+priv fn pop(w:u64) -> bool needs { Gtk } { event(w,c"hit") != 0 }
+
+priv fn caption(icon:str,title:str) -> u64 needs { Gtk,std.mem.Arena } {
+    let content = Gtk.box_new(0,6)
+    Gtk.halign(content,3)
+    if icon != "" {
+        let image = Gtk.image()
+        Gtk.setName(image,cstr(icon))
+        Gtk.add(content,image)
+    }
+    if title != "" { Gtk.add(content,Gtk.label(translated(title))) }
+    content
+}
+
+priv fn button(icon:str,title:str) -> u64 needs { Gtk,std.mem.Arena } {
+    let w = Gtk.button_new()
+    Gtk.buttonChild(w,caption(icon,title))
+    wire(w)
+    w
+}
+
+priv fn iconButton(icon:str,tip:str) -> u64 needs { Gtk,std.mem.Arena } {
+    let w = Gtk.button_new()
+    Gtk.icon(w,cstr(icon))
+    Gtk.tip(w,translated(tip))
+    wire(w)
+    w
+}
+
+priv fn iconToggle(icon:str,tip:str) -> u64 needs { Gtk,std.mem.Arena } {
+    let w = Gtk.toggle(c"")
+    Gtk.icon(w,cstr(icon))
+    Gtk.tip(w,translated(tip))
+    w
+}
+
+// A menu entry with its shortcut on the trailing edge.
+priv fn menuItem(menu:u64,title:str,keys:str) -> u64 needs { Gtk,std.mem.Arena } {
+    let w = Gtk.button_new()
+    let row = Gtk.box_new(0,24)
+    let name = label(title,"")
+    Gtk.expand(name,1)
+    Gtk.add(row,name)
+    if keys != "" { Gtk.add(row,label(keys,"shortcut")) }
+    Gtk.buttonChild(w,row)
+    Gtk.style(w,c"flat")
+    Gtk.style(w,c"menu-item")
+    wire(w)
+    Gtk.add(menu,w)
+    w
+}
+
+priv fn popover(content:u64) -> u64 needs { Gtk } {
+    let p = Gtk.popover()
+    Gtk.style(content,c"menu-box")
+    Gtk.popChild(p,content)
+    Gtk.style(p,c"menu")
+    p
+}
+
+priv fn visible(w:u64,on:bool) needs { Gtk } { Gtk.show(w,if on { 1 } else { 0 }) }
+
+priv fn scrolled(w:u64) -> u64 needs { Gtk } {
+    let box = Gtk.scroll()
+    Gtk.policy(box,2,1)
+    Gtk.child(box,w)
+    Gtk.grow(box,1)
+    box
+}
+
+priv fn selected(w:u64) -> u64 needs { Gtk } {
+    let r = Gtk.selected(w)
+    if r == 0 { return std.u64.MAX }
+    Gtk.index(r).to_u64()
+}
+
+priv fn grouped(b:u64,names:Vec<str>,icons:Vec<str>) -> Vec<u64> needs { Gtk,std.mem.Arena } {
+    let buttons:Vec<u64> = []
+    for i in 0..names.len() {
+        let w = Gtk.toggle(c"")
+        Gtk.buttonChild(w,caption(at(icons,i),names[i]))
+        if buttons.len() > 0 { Gtk.group(w,buttons[0]) }
+        Gtk.add(b,w)
+        buttons.push(w)
+    }
+    Gtk.set(buttons[0],1)
+    buttons
+}
+
+priv fn preset(buttons:Vec<u64>) -> u64 needs { Gtk } {
+    for i in 0..buttons.len() { if Gtk.active(buttons[i]) != 0 { return i } }
+    buttons.len()
+}
+
+priv fn choice(buttons:Vec<u64>) -> u64 needs { Gtk } {
+    for i in 0..buttons.len() { if Gtk.active(buttons[i]) != 0 { return i } }
+    0
+}
+
+// Short notices use an alert. Longer content belongs in a sheet.
+priv fn dialog(parent:u64,title:str,body:str) needs { Gtk,std.mem.Arena } {
+    let d = Gtk.alert(translated(title),cstr(body))
+    Gtk.alertAdd(d,c"close",translated("Close"))
+    Gtk.dialogShow(d,parent)
+}
+
+priv fn confirm(parent:u64,owner:u64,title:str,body:str,verb:str) needs { Gtk,std.mem.Arena } {
+    Gtk.store(owner,c"answer",0)
+    let d = Gtk.alert(cstr(title),cstr(body))
+    Gtk.alertAdd(d,c"cancel",translated("Cancel"))
+    Gtk.alertAdd(d,c"confirm",translated(verb))
+    Gtk.alertLook(d,c"confirm",2)
+    Gtk.alertDefault(d,c"cancel")
+    Gtk.alertClose(d,c"cancel")
+    let _ = Gtk.connect(d,c"response",Gtk.onAnswer().raw(),owner,0,0)
+    Gtk.dialogShow(d,parent)
+}
+
+@c_fn("control_answer")
+pub fn control_answer(_dialog:u64,response:std.ffi.CStr,owner:u64) {
+    let yes = (response.to_str() ?? "") == "confirm"
+    provide { Gtk } { Gtk.store(owner,c"answer",if yes { 1 } else { 2 }) }
+}
+
+priv fn toast(area:u64,text:str) needs { Gtk,std.mem.Arena } {
+    let t = Gtk.toastNew(cstr(text))
+    Gtk.toastPlain(t,0)
+    Gtk.toastAdd(area,t)
+}
+
+// A titled dialog whose scrollable content the caller fills.
+priv fn frame(title:str,width:i32,height:i32,content:u64) -> u64 needs { Gtk,std.mem.Arena } {
+    let d = Gtk.dialog()
+    Gtk.dialogTitle(d,translated(title))
+    Gtk.dialogWidth(d,width)
+    Gtk.dialogHeight(d,height)
+    let view = Gtk.shell()
+    Gtk.shellTop(view,Gtk.bar())
+    Gtk.style(content,c"sheet")
+    let area = scrolled(content)
+    Gtk.shellContent(view,area)
+    Gtk.dialogChild(d,view)
+    d
+}
+
+priv fn assets() -> str needs { Streams } {
+    let buf = std.bytes.of_str(std.text.repeat(" ",4096))
+    let count = Streams.link(c"/proc/self/exe",mut buf)
+    if count <= 0 { return "." }
+    std.path.parent(std.text.from_utf8_slice(buf.view_of()[0..count.to_u64()]) ?? "") ?? "."
+}
+
+priv fn icons(base:str) needs { Gtk,std.mem.Arena,std.sys.Fs } {
+    let theme = Gtk.iconTheme(Gtk.display())
+    for dir in ["$base/icons","$base/../share/icons"] {
+        if std.sys.Fs.exists(dir) ?? false { Gtk.iconPath(theme,cstr(dir)) }
+    }
+    Gtk.windowIcon(c"io.missioncenter.Blood")
+}
+
+priv fn locale() needs { Streams,Gtk,std.mem.Arena,std.sys.Fs } {
+    let base = assets()
+    let path = if std.sys.Fs.exists("$base/build/locale") ?? false { "$base/build/locale" } else { "$base/../share/locale" }
+    let _ = Gtk.bind(c"blood-control",cstr(path))
+}
+
+priv fn translated(t:str) -> std.ffi.CStr needs { Gtk,std.mem.Arena } {
+    if t == "" { return c"" }
+    let key = match t {
+        "Preferences" => "_Preferences"
+        "Keys" => "_Keyboard Shortcuts"
+        "Wiki" => "Open _Wiki"
+        "About" => "_About Mission Center"
+        "Copy" => "_Copy"
+        "Logical CPUs" => "Logical _Processors"
+        "All threads" => "_All Threads"
+        "Stacked" => "All Threads _Stacked"
+        "Overall" => "Overall U_tilization"
+        "Summary" => "Graph _Summary View"
+        "Disk" => "Drive"
+        "Update Interval (s)" => "Update Interval"
+        _ => t.clone()
+    }
+    let msg = Gtk.tr(c"blood-control",cstr(key))
+    if key==t { return msg }
+    let text = msg.to_str() ?? t.clone()
+    cstr(text.replace("_",""))
+}
+
+priv fn bindKey(w:u64,key:str,id:u64) needs { Gtk,std.mem.Arena } {
+    let trigger = Gtk.trigger(cstr(key))
+    if trigger == 0 { return }
+    let c = Gtk.controller()
+    Gtk.scope_mode(c,2)
+    Gtk.register(c,Gtk.shortcut(trigger,Gtk.action(Gtk.callback(),id,0)))
+    Gtk.attach(w,c)
+}
+
+// Keys that only act while the widget itself has the focus.
+priv fn bindLocal(w:u64,key:std.ffi.CStr,id:u64) needs { Gtk } {
+    let c = Gtk.controller()
+    Gtk.scope_mode(c,0)
+    Gtk.register(c,Gtk.shortcut(Gtk.trigger(key),Gtk.action(Gtk.callback(),id,0)))
+    Gtk.attach(w,c)
+}
+
+priv fn keyHeld() -> bool needs { Gtk } {
+    let seat = Gtk.seat(Gtk.display())
+    if seat == 0 { return false }
+    let keyboard = Gtk.keyboard(seat)
+    keyboard != 0 && (Gtk.mods(keyboard) & 4) != 0
+}
+
+// "Disk · sda" reads "Drive (sda)", and "GPU · 1" reads "GPU 1".
+priv fn localTitle(title:str) -> str needs { Gtk,std.mem.Arena } {
+    let parts = title.split(" · ")
+    let kind = translated(at(parts,0)).to_str() ?? at(parts,0)
+    if parts.len() < 2 { return kind }
+    if (std.num.parse_u64(parts[1]) ?? std.u64.MAX) != std.u64.MAX { return "$kind ${parts[1]}" }
+    "$kind (${parts[1]})"
+}

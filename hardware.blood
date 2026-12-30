@@ -1,0 +1,128 @@
+namespace control
+
+// Cache sizes summed over the CPUs, counting shared caches once.
+priv fn cacheSizes() -> str needs { std.sys.Fs } {
+    let totals:Vec<u64> = [0,0,0,0,0]
+    let seen:Set<str> = Set.new()
+    for cpu in files("/sys/devices/system/cpu") {
+        if !cpu.starts_with("cpu") { continue }
+        for id in files("/sys/devices/system/cpu/$cpu/cache") {
+            if !id.starts_with("index") { continue }
+            let p = "/sys/devices/system/cpu/$cpu/cache/$id"
+            let level = value("$p/level")
+            if level == 0 || level >= totals.len() { continue }
+            if !seen.insert("$level ${read("$p/type")} ${read("$p/shared_cpu_list")}") { continue }
+            totals[level] += number(read("$p/size").replace("K",""))*1024
+        }
+    }
+    let out = ""
+    for i in 1..totals.len() { if totals[i] > 0 { fact(mut out,"L$i cache:",size(totals[i])) } }
+    out
+}
+
+priv fn hardware(mut s:Sample) needs { std.sys.Fs,std.sys.Process } {
+    if s.staticRead { return }
+    s.staticRead = true
+    s.caches = cacheSizes()
+    let dmi = command("udevadm",["info","-q","property","-p","/devices/virtual/dmi/id"])
+    let slots = std.num.min(number(field(dmi,"MEMORY_ARRAY_NUM_DEVICES=")),1024)
+    let used:u64 = 0
+    let modules:Set<str> = Set.new()
+    for i in 0..slots {
+        let k = "MEMORY_DEVICE_${i}_"
+        let cap = number(field(dmi,"${k}SIZE="))
+        if cap == 0 { continue }
+        used += 1
+        let speed = field(dmi,"${k}CONFIGURED_SPEED_MTS=")
+        if number(speed) == 0 { speed = field(dmi,"${k}SPEED_MTS=") }
+        let kind = field(dmi,"${k}TYPE=")
+        let form = field(dmi,"${k}FORM_FACTOR=")
+        let _ = modules.insert("\nSpeed:\t$speed MT/s\nType:\t$kind\nForm factor:\t$form")
+    }
+    if slots > 0 {
+        s.modules = "\nSlots used:\t$used / $slots"
+        for module in modules.items_view() { s.modules.push(module) }
+    }
+    let gl = command("glxinfo",["-B"])
+    s.gl = field(gl,"OpenGL core profile version string:")
+    let vulkan = command("vulkaninfo",["--summary"])
+    for line in vulkan.lines() {
+        if line.trim().starts_with("apiVersion") {
+            s.vulkan = at(line.split("="),1).trim()
+            break
+        }
+    }
+}
+
+priv fn compressed(opt:Options,mem:Map<str,u64>) -> str needs { std.sys.Fs } {
+    let compressedBytes = mem.lookup("Zswap:") ?? mem.lookup("ZSwap:") ?? 0
+    let original = mem.lookup("Zswapped:") ?? mem.lookup("ZSwapTotal:") ?? 0
+    for dev in files("/sys/block") {
+        if dev.starts_with("zram") {
+            let fields = words(read("/sys/block/$dev/mm_stat"))
+            original += n(fields,0)
+            compressedBytes += n(fields,1)
+        }
+    }
+    if original == 0 { return "" }
+    "\n*Compressed\t${units(compressedBytes,opt.mem)}\n*Savings\t${units(diff(original,compressedBytes),opt.mem)}"
+}
+
+priv fn weekly(data:str,now:u64,current:u64) -> Vec<u64> {
+    let byTime:Map<u64,u64> = Map.new()
+    let start = diff(now,604800)
+    for line in data.lines() {
+        let w = words(line)
+        let t = n(w,0)
+        if t == 0 || t > now || w.len() < 2 || at(w,2) == "unknown" { continue }
+        let charge = std.num.parse_u64(at(w[1].split("."),0)) ?? 101
+        if charge <= 100 { byTime.insert(diff(t,start)/3600,charge) }
+    }
+    let samples:Vec<u64> = []
+    let last:u64 = 101
+    for hour in 0..168 {
+        last = byTime.lookup(hour) ?? last
+        if last <= 100 { samples.push(last) }
+    }
+    if samples.len() > 0 { samples.push(current) }
+    samples
+}
+
+priv fn batteryHistory(model:str,x:u64) -> Vec<u64> needs { std.sys.Fs,std.sys.Clock } {
+    if model == "" { return [] }
+    let now = std.sys.Clock.wall().ns/1000000000
+    if now <= 0 { return [] }
+    let id = model.replace(" ","_")
+    for path in files("/var/lib/upower") {
+        if path.starts_with("history-charge-$id-") || path == "history-charge-$id.dat" {
+            return weekly(read("/var/lib/upower/$path"),now.to_u64(),x)
+        }
+    }
+    []
+}
+
+priv fn desktopInfo() -> str needs { std.sys.Env,std.sys.Process,std.sys.Fs } {
+    let desktop = std.sys.Env.var("XDG_CURRENT_DESKTOP") ?? ""
+    let session = std.sys.Env.var("XDG_SESSION_TYPE") ?? ""
+    let vt = std.sys.Env.var("XDG_VTNR") ?? ""
+    let info = "\n#Desktop"
+    let version = if desktop.contains("KDE") { command("plasmashell",["--version"]) } else if desktop.contains("GNOME") { command("gnome-shell",["--version"]) } else { "" }
+    fact(mut info,"Name",desktop)
+    if !version.starts_with("Command unavailable") && !version.starts_with("Error:") { fact(mut info,"Version",version) }
+    fact(mut info,"Windowing System",session)
+    fact(mut info,"Virtual Terminal",vt)
+    for manager in ["rpm","dpkg","pacman","apk","xbps-query"] {
+        if std.sys.Fs.exists("/usr/bin/$manager") ?? false {
+            fact(mut info,"Package Manager",manager)
+            let words = words(at(command(manager,["--version"]).lines(),0))
+            for w in words {
+                if number(at(w.replace("v","").split("."),0)) > 0 || w.starts_with("0.") {
+                    fact(mut info,"Package Manager Version",w)
+                    break
+                }
+            }
+            break
+        }
+    }
+    info
+}

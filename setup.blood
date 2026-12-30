@@ -1,0 +1,105 @@
+namespace control
+
+priv struct Introduction {
+    win:u64
+    helper:str
+    preview:str
+    viewScript:u64
+    run:u64
+    revert:u64
+    wiki:u64
+    reverting:bool = false
+}
+
+priv fn introduction() -> Introduction needs { Gtk,Streams,std.sys.Fs,std.mem.Arena } {
+    let content = Gtk.box_new(1,18)
+    let head = Gtk.status()
+    Gtk.style(head,c"compact")
+    Gtk.statusIcon(head,c"io.missioncenter.Blood")
+    Gtk.statusTitle(head,translated("Enabling Additional Values"))
+    Gtk.statusText(head,translated("CPU power draw, per-process network usage and fans may require additional setup"))
+    Gtk.add(content,head)
+    let helper = ""
+    for root in ["/usr/libexec","/usr/local/libexec"] {
+        let path = "$root/blood-control/missioncenter-magpie-setup-linux"
+        if std.sys.Fs.exists(path) ?? false { helper = path.clone() }
+    }
+    let preview = helper.clone()
+    if preview == "" {
+        let dir = assets()
+        preview = "$dir/../libexec/blood-control/missioncenter-magpie-setup-linux"
+        if !(std.sys.Fs.exists(preview) ?? false) { preview = "$dir/vendor/magpie/missioncenter-magpie-setup-linux" }
+    }
+    let list = Gtk.list()
+    Gtk.style(list,c"boxed-list")
+    Gtk.selectionMode(list,0)
+    for pair in [["CPU power draw","Makes the energy counters readable by all users. Programs can abuse them as a side channel to infer sensitive data (CVE-2020-8695 and CVE-2020-12912)."],["Per-process network usage","Grants NetHogs network capture and process inspection privileges."],["Fans","Runs sensor detection and loads the drivers it finds."]] {
+        let row = Gtk.actionRow()
+        Gtk.rowPlain(row,0)
+        Gtk.rowTitle(row,translated(pair[0]))
+        Gtk.rowText(row,translated(pair[1]))
+        Gtk.append(list,row)
+    }
+    Gtk.add(content,list)
+    let note = label(if helper == "" { "Setup requires a system installation in /usr or /usr/local. All other features work with your existing permissions." } else { "These changes apply system-wide and ask for administrator authorization. Review the script before running it." },"dim-label")
+    Gtk.wrap(note,1)
+    Gtk.add(content,note)
+    let links = Gtk.box_new(0,6)
+    Gtk.halign(links,3)
+    let viewScript = button("text-x-generic-symbolic","View Script")
+    let wiki = button("mc-external-link-symbolic","Open Wiki")
+    Gtk.add(links,viewScript)
+    Gtk.add(links,wiki)
+    Gtk.add(content,links)
+    let actions = Gtk.box_new(0,6)
+    Gtk.halign(actions,3)
+    let revert = button("","Revert Additional Setup")
+    let run = button("","Run Additional Setup")
+    Gtk.style(run,c"suggested-action")
+    for w in [revert,run] {
+        Gtk.style(w,c"pill")
+        visible(w,helper != "")
+        Gtk.add(actions,w)
+    }
+    Gtk.add(content,actions)
+    let win = Gtk.hold(frame("Additional Setup",560,620,content))
+    Introduction { win:win,helper:move helper,preview:move preview,viewScript:viewScript,run:run,revert:revert,wiki:wiki }
+}
+
+priv fn setupActions(mut ui:Introduction,parent:u64,toasts:u64) needs { Gtk,std.sys.Fs,std.sys.Process,std.mem.Arena,std.tasks.Tasks } {
+    if pop(ui.wiki) { Gtk.uri(parent,c"https://gitlab.com/mission-center-devs/mission-center/-/wikis/home",0) }
+    if pop(ui.viewScript) {
+        let text = ""
+        listing(mut text,"missioncenter-magpie-setup-linux",read(ui.preview))
+        sheet(parent,"View Script",text)
+    }
+    let revert = pop(ui.revert)
+    let run = pop(ui.run)
+    if (run || revert) && ui.helper != "" {
+        ui.reverting = revert
+        confirm(parent,ui.win,if revert { "Revert the additional setup?" } else { "Run the additional setup?" },"This changes system-wide permissions and asks for administrator authorization.","Continue")
+    }
+    if event(ui.win,c"answer") != 1 { return }
+    Gtk.sensitive(ui.win,0)
+    let args:Vec<str> = [ui.helper.clone()]
+    if ui.reverting { args.push("--revert") }
+    let result = ""
+    scope {
+        let worker = fork { runCommand("/usr/bin/pkexec",args,180000000000) }
+        while !std.tasks.Task.is_finished(worker) {
+            while Gtk.iterate(0,0)!=0 {}
+            Gtk.sleep(20000)
+        }
+        result = std.tasks.Task.join_ok(move worker)
+    }
+    Gtk.sensitive(ui.win,1)
+    if result.starts_with("Error:") { dialog(parent,"Additional Setup",result) }
+    else { toast(toasts,"Setup finished. Restart Mission Center to detect the new readings.") }
+}
+
+priv fn openNetwork(win:u64,kind:str) needs { Gtk,std.mem.Arena } {
+    let commandLine = if kind=="Wireless" { c"gnome-control-center wifi" } else { c"gnome-control-center network" }
+    if Gtk.launch(commandLine,0)==0 && Gtk.launch(c"nm-connection-editor",0)==0 && Gtk.launch(c"systemsettings kcm_networkmanagement",0)==0 {
+        dialog(win,"Network Settings","No supported network settings application was found.")
+    }
+}

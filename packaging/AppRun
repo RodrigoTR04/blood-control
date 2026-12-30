@@ -1,0 +1,5 @@
+#!/bin/sh
+set -eu
+base=${APPDIR:-$(dirname "$(readlink -f "$0")")}
+export XDG_DATA_DIRS="$base/usr/share:${XDG_DATA_DIRS:-/usr/local/share:/usr/share}"
+exec "$base/usr/bin/blood-control" "$@"

@@ -1,0 +1,112 @@
+namespace control
+
+// All addresses belong to the pinned NVTOP build. layout.h checks every field
+// against its public header. Only owned values cross into the sampling task.
+priv extern service Nv {
+    fn alloc(n:u64) -> u64 = "g_malloc0"
+    fn free(p:u64) = "g_free"
+    fn amd() = "init_extract_gpuinfo_amdgpu"
+    fn intel() = "init_extract_gpuinfo_intel"
+    fn nvidia() = "init_extract_gpuinfo_nvidia"
+    fn msm() = "init_extract_gpuinfo_msm"
+    fn panfrost() = "init_extract_gpuinfo_panfrost"
+    fn panthor() = "init_extract_gpuinfo_panthor"
+    fn v3d() = "init_extract_gpuinfo_v3d"
+    fn init(mut count:u32,head:u64) -> bool = "gpuinfo_init_info_extraction"
+    fn populate(head:u64) -> bool = "gpuinfo_populate_static_infos"
+    fn refresh(head:u64) -> bool = "gpuinfo_refresh_dynamic_info"
+    fn clients(head:u64) -> bool = "gpuinfo_refresh_processes"
+    fn utilization(head:u64) -> bool = "gpuinfo_utilisation_rate"
+    fn fix(head:u64) -> bool = "gpuinfo_fix_dynamic_info_from_process_info"
+    fn shutdown(head:u64) -> bool = "gpuinfo_shutdown_info_extraction"
+}
+
+priv struct Graphics {
+    names:Map<str,str> = Map.new()
+    metrics:Map<str,Map<str,u64>> = Map.new()
+    tasks:Map<u64,Engines> = Map.new()
+}
+
+priv fn nvOpen() -> u64 needs { Nv,std.Unsafe } {
+    Nv.intel()
+    Nv.amd()
+    Nv.nvidia()
+    Nv.v3d()
+    Nv.msm()
+    Nv.panfrost()
+    Nv.panthor()
+    let head = Nv.alloc(16)
+    let list = std.ffi.MutPtr.from_raw<u64>(head)
+    list.write(head)
+    list.write_at(1,head)
+    let count:u32 = 0
+    if !Nv.init(mut count,head) || !Nv.populate(head) {
+        nvClose(head)
+        return 0
+    }
+    head
+}
+
+priv fn nvClose(head:u64) needs { Nv } {
+    if head != 0 {
+        let _ = Nv.shutdown(head)
+        Nv.free(head)
+    }
+}
+
+priv fn nvLong(addr:u64) -> u64 needs { std.Unsafe } { std.ffi.Ptr.from_raw<u64>(addr).read() }
+priv fn nvInt(addr:u64) -> u64 needs { std.Unsafe } { std.ffi.Ptr.from_raw<u32>(addr).read().to_u64() }
+priv fn valid(bits:u64,bit:u64) -> bool needs { std.Unsafe } {
+    let b = std.ffi.Ptr.from_raw<u8>(bits+bit/8).read().to_u64()
+    (b & (1 << (bit%8))) != 0
+}
+
+priv fn nvString(addr:u64,capacity:u64) -> str needs { std.Unsafe } {
+    let v:Vec<u8> = []
+    for i in 0..capacity {
+        let b = std.ffi.Ptr.from_raw<u8>(addr+i).read()
+        if b == 0 { break }
+        v.push(b)
+    }
+    std.text.from_utf8(v) ?? ""
+}
+
+priv fn nvRead(head:u64) -> Graphics needs { Nv,std.Unsafe } {
+    let result = Graphics {}
+    if head == 0 || nvLong(head) == head || !Nv.refresh(head) { return result }
+    let clients = Nv.clients(head)
+    let _ = Nv.utilization(head)
+    let _ = Nv.fix(head)
+    let ptr = nvLong(head)
+    while ptr != head && ptr != 0 {
+        let pci = nvString(ptr+716,16)
+        result.names.insert(pci.clone(),nvString(ptr+24,128))
+        let values:Map<str,u64> = Map.new()
+        let names = ["Clock speed","Memory speed","Load","Encode","Decode","Total","Memory","PCIe","Width","Temperature","Power","Max clock","Max memory speed","Max power"]
+        let offsets:Vec<u64> = [392,400,408,432,436,448,464,504,508,532,544,396,404,548]
+        let bits:Vec<u64> = [0,2,4,8,9,12,14,17,18,24,27,1,3,28]
+        for i in 0..names.len() {
+            if valid(ptr+688,bits[i]) {
+                let addr = ptr+offsets[i]
+                values.insert(names[i].clone(),if i == 5 || i == 6 { nvLong(addr) } else { nvInt(addr) })
+            }
+        }
+        if std.ffi.Ptr.from_raw<u8>(ptr+336).read() != 0 { values.insert("Shared codec",1) }
+        values.insert("Max PCIe",nvInt(ptr+280))
+        values.insert("Max width",nvInt(ptr+284))
+        result.metrics.insert(pci.clone(),move values)
+        let tasks = nvLong(ptr+704)
+        if clients && tasks != 0 {
+            for i in 0..std.num.min(nvInt(ptr+696),nvInt(ptr+712)) {
+                let row = tasks+i*152
+                let pid = nvInt(row+4)
+                let e = result.tasks.remove(pid) ?? Engines {}
+                if valid(row+144,6) { e.gpu += nvInt(row+72) }
+                if valid(row+144,9) { e.memory += nvLong(row+88) }
+                result.tasks.insert(pid,move e)
+            }
+        }
+        ptr = nvLong(ptr)
+    }
+    result
+}

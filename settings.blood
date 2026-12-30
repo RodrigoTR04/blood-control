@@ -1,0 +1,9 @@
+namespace control
+
+priv fn configDir() -> str needs { std.sys.Env } {
+    let dir = std.sys.Env.var("XDG_CONFIG_HOME") ?? ""
+    if dir.starts_with("/") { return "$dir/blood-control" }
+    let home = std.sys.Env.var("HOME") ?? ""
+    if home.starts_with("/") { return "$home/.config/blood-control" }
+    ""
+}

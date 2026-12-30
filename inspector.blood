@@ -1,0 +1,100 @@
+namespace control
+
+// The details dialog follows one row. Usage updates with every sample, the
+// slower facts and logs only when opened or refreshed.
+priv struct Inspector {
+    win:u64 = 0
+    name:u64 = 0
+    usage:Facts = Facts { root:0,boxed:true }
+    body:Facts = Facts { root:0,boxed:true }
+    tools:u64 = 0
+    actions:Vec<u64> = []
+    refresh:u64 = 0
+    copy:u64 = 0
+    copyLogs:u64 = 0
+    key:str = ""
+    text:str = ""
+    logs:str = ""
+}
+
+priv fn inspectorVerbs() -> Vec<str> { ["Start","Stop","Restart","Enable","Disable"] }
+
+priv fn inspector() -> Inspector needs { Gtk,std.mem.Arena } {
+    let content = Gtk.box_new(1,18)
+    let name = valueLabel("title-1")
+    Gtk.add(content,name)
+    let tools = Gtk.box_new(0,6)
+    let actions:Vec<u64> = []
+    for title in inspectorVerbs() {
+        let w = button("",title)
+        Gtk.add(tools,w)
+        actions.push(w)
+    }
+    Gtk.add(content,tools)
+    let usage = facts(true)
+    Gtk.add(content,usage.root)
+    let body = facts(true)
+    Gtk.add(content,body.root)
+    let bar = Gtk.box_new(0,6)
+    let refresh = button("view-refresh-symbolic","Refresh")
+    let copy = button("edit-copy-symbolic","Copy")
+    let copyLogs = button("edit-copy-symbolic","Copy Logs")
+    for w in [refresh,copy,copyLogs] { Gtk.add(bar,w) }
+    Gtk.add(content,bar)
+    let win = Gtk.hold(frame("Details",660,640,content))
+    Inspector { win:win,name:name,usage:move usage,body:move body,tools:tools,actions:move actions,refresh:refresh,copy:copy,copyLogs:copyLogs }
+}
+
+// Returns the service action requested from the dialog, if any.
+priv fn inspect(mut t:Table,parent:u64,pos:u64) -> str needs { Gtk,std.tasks.Tasks,std.mem.Arena,std.sys.Process,std.sys.Fs } {
+    let open = pop(t.details) && pos < t.items.len() && !t.items[pos].section
+    if open {
+        if t.inspector.win == 0 { t.inspector = inspector() }
+        t.inspector.key = rowKey(t.items[pos])
+        Gtk.dialogShow(t.inspector.win,parent)
+    }
+    if t.inspector.win == 0 || (!open && Gtk.mapped(t.inspector.win) == 0) { return "" }
+    let found = pos < t.items.len() && rowKey(t.items[pos]) == t.inspector.key
+    for w in t.inspector.actions { Gtk.sensitive(w,if found { 1 } else { 0 }) }
+    Gtk.sensitive(t.inspector.refresh,if found { 1 } else { 0 })
+    if pop(t.inspector.copy) { Gtk.copy(Gtk.clipboard(parent),cstr(factText(t.inspector.text))) }
+    if pop(t.inspector.copyLogs) { Gtk.copy(Gtk.clipboard(parent),cstr(t.inspector.logs)) }
+    if !found {
+        showFacts(mut t.inspector.usage,"*State\tNo longer running")
+        return ""
+    }
+    let r = t.items[pos].clone()
+    let unit = t.service && r.pid == 0
+    showFacts(mut t.inspector.usage,usageFacts(r,Options {}))
+    if pop(t.inspector.refresh) || open {
+        Gtk.dialogTitle(t.inspector.win,translated(if unit { "Service Details" } else { "Process Details" }))
+        Gtk.text(t.inspector.name,cstr(r.name))
+        visible(t.inspector.tools,unit)
+        let text = ""
+        t.inspector.logs = ""
+        if unit {
+            if open { showFacts(mut t.inspector.body,"") }
+            let systemd = t.systemd
+            scope {
+                let reading = fork { serviceFacts(r,systemd) }
+                let logs = fork { serviceLogs(r,systemd) }
+                pump(reading)
+                pump(logs)
+                text = std.tasks.Task.join_ok(move reading)
+                t.inspector.logs = std.tasks.Task.join_ok(move logs)
+            }
+        } else { text = processFacts(r) }
+        listing(mut text,"Recent log entries",t.inspector.logs)
+        visible(t.inspector.copyLogs,t.inspector.logs != "")
+        showFacts(mut t.inspector.body,text)
+        t.inspector.text = move text
+    }
+    if unit {
+        let verbs = inspectorVerbs()
+        for i in 0..verbs.len() {
+            visible(t.inspector.actions[i],i < 3 || t.systemd)
+            if pop(t.inspector.actions[i]) { return verbs[i].clone() }
+        }
+    }
+    ""
+}

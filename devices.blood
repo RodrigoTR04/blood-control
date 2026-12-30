@@ -1,0 +1,450 @@
+namespace control
+
+// First temperature reported by a device's own hwmon node, in degrees Celsius.
+priv fn deviceTemp(path:str) -> u64 needs { std.sys.Fs } {
+    for entry in files(path) {
+        if !entry.starts_with("hwmon") { continue }
+        let direct = value("$path/$entry/temp1_input")
+        if direct > 0 { return direct/1000 }
+        for inner in files("$path/$entry") {
+            let nested = if inner.starts_with("hwmon") { value("$path/$entry/$inner/temp1_input") } else { 0 }
+            if nested > 0 { return nested/1000 }
+        }
+    }
+    0
+}
+
+priv fn withTemp(label:str,temp:u64) -> str { if temp > 0 { "$label ($temp °C)" } else { label.clone() } }
+
+priv fn disks(mut s: Sample) needs { std.sys.Fs,std.sys.Process } {
+    let mounts = read("/proc/mounts")
+    let blocks = command("lsblk",["-nrbo","NAME,TYPE,MOUNTPOINT,FSTYPE,SIZE,FSSIZE,FSAVAIL,FSUSE%"])
+    let unit = s.options.disk
+    for line in read("/proc/diskstats").lines() {
+        let w = words(line)
+        let id = at(w,2)
+        if id.starts_with("loop") || id.starts_with("ram") || id.starts_with("zram") { continue }
+        let p = "/sys/block/$id"
+        if !(std.sys.Fs.exists(p) ?? false) { continue }
+        let r = rate(mut s,"$id-r",n(w,5))*512
+        let wr = rate(mut s,"$id-w",n(w,9))*512
+        let busy = std.num.min(rate(mut s,"$id-b",n(w,12))/10,100)
+        let ops = delta(mut s,"$id-ops",n(w,3)+n(w,7)+n(w,14)+n(w,18))
+        let duration = delta(mut s,"$id-ms",n(w,6)+n(w,10)+n(w,17)+n(w,19))
+        let latency = if ops > 0 { decimal(duration,ops) } else { "0" }
+        let drive = s.registry.disks.lookup(id) ?? Map.new()
+        let model = read("$p/device/model")
+        let vendor = read("$p/device/vendor")
+        if vendor != "" && !vendor.starts_with("0x") && !model.starts_with(vendor) { model = "$vendor $model".trim() }
+        let cap = units(value("$p/size")*512,unit)
+        let temp = deviceTemp("$p/device")
+        if temp == 0 { temp = diff(real(prop(drive,"Ata.SmartTemperature")).to_u64(),273) }
+        let info = "=Read speed\t${units(r,unit)}/s\n-Write speed\t${units(wr,unit)}/s\n*Total Read\t${units(n(w,5)*512,unit)}\n*Total Written\t${units(n(w,9)*512,unit)}\n*Active time\t$busy%\n*Avg. response time\t$latency ms"
+        if temp > 0 { fact(mut info,"*Temperature","$temp °C") }
+        fact(mut info,"Capacity:",cap)
+        let names = diskNodes(id)
+        let formatted:u64 = 0
+        let parts = ""
+        for part in names {
+            let fields = field(blocks,"$part ").split(" ")
+            let filesystem = at(fields,2)
+            let bytes = n(fields,4)
+            formatted += bytes
+            if part == id && filesystem == "" { continue }
+            let total = units(value("/sys/class/block/$part/size")*512,unit)
+            let place = at(fields,1).replace("\\x20"," ")
+            let title = if place == "" { part.clone() } else { "$part  ·  $place" }
+            let kind = if filesystem == "" { "" } else { "$filesystem  ·  " }
+            if bytes > 0 {
+                let used = diff(bytes,n(fields,5))
+                parts.push("\n%$title\t${pct(used,bytes)}\t$kind${units(used,unit)} / ${units(bytes,unit)}")
+            } else { parts.push("\n%$title\t\t$kind$total") }
+        }
+        if formatted>0 { fact(mut info,"Formatted:",units(formatted,unit)) }
+        let system = protectedMount(names,mounts)
+        fact(mut info,"System disk:",if system { "Yes" } else { "No" })
+        let card = ""
+        if id.starts_with("mmcblk") { card = read("$p/device/type") }
+        let kind = driveKind(id,drive,read("$p/queue/rotational"),card)
+        fact(mut info,"Type:",kind)
+        let spin = number(prop(drive,"Drive.RotationRate"))
+        if spin > 0 { fact(mut info,"Rotation Rate","$spin RPM") }
+        let serial = read("$p/device/serial")
+        fact(mut info,"Serial:",if serial == "" { prop(drive,"Drive.Serial") } else { serial.clone() })
+        let wwn = read("$p/wwid")
+        if wwn == "" { wwn = read("$p/device/wwid") }
+        if wwn == "" || wwn.contains(" ") { wwn = prop(drive,"Drive.WWN") }
+        fact(mut info,"WWN:",wwn)
+        if parts != "" { info.push("\n#Partitions$parts") }
+        let detachable = value("$p/removable") == 1 || prop(drive,"Drive.Ejectable") == "true" || prop(drive,"Drive.CanPowerOff") == "true"
+        let seq = if !system && detachable { read("$p/diskseq") } else { "" }
+        let channels:Map<str,Vec<u64>> = Map.new()
+        channels.insert("Read",[r])
+        channels.insert("Write",[wr])
+        record(mut s,Meter { channels:move channels,removableSeq:seq.clone(),key:"disk-$id",kind:kind.clone(),drive:prop(drive,"path"),smart:drive.contains("Ata.") || drive.contains("Controller."),title:"Disk · $id",model:if model == "" { cap.clone() } else { model.clone() },subtitle:if model == "" { cap.clone() } else { model.clone() },label:withTemp("$busy%",temp),color:"#26a269",stats:info.clone() },busy,0)
+    }
+}
+
+priv fn networks(mut s: Sample) needs { std.sys.Fs,std.sys.Process } {
+    let ips = command("ip",["-brief","address"])
+    let unit = s.options.network
+    for line in read("/proc/net/dev").lines() {
+        let pair = line.split(":")
+        if pair.len() != 2 { continue }
+        let id = pair[0].trim()
+        if id == "lo" { continue }
+        let w = words(pair[1])
+        let rx = rate(mut s,"$id-recv",n(w,0))
+        let tx = rate(mut s,"$id-send",n(w,8))
+        let p = "/sys/class/net/$id"
+        let wireless = std.sys.Fs.exists("$p/wireless") ?? false
+        let device = s.registry.networks.lookup(id) ?? Map.new()
+        let kind = if wireless { "Wireless" } else { networkKind(id,device,read("$p/tun_flags")) }
+        let category = networkGroup(kind)
+        let temp = deviceTemp("$p/device")
+        if temp == 0 {
+            for phy in ["phy80211"] { temp = std.num.max(temp,deviceTemp("$p/$phy")) }
+            for phy in files("$p/device/ieee80211") { temp = std.num.max(temp,deviceTemp("$p/device/ieee80211/$phy")) }
+        }
+        let info = "=Receive\t${units(rx,unit)}/s\n-Send\t${units(tx,unit)}/s\n*Total Received\t${units(n(w,0),unit)}\n*Total Sent\t${units(n(w,8),unit)}"
+        if temp > 0 { fact(mut info,"*Temperature","$temp °C") }
+        fact(mut info,"Interface name:",id)
+        fact(mut info,"Connection type:",kind)
+        fact(mut info,"Connection status:",networkState(prop(device,"Device.State"),read("$p/operstate")))
+        let speed = read("$p/speed")
+        if !speed.starts_with("-") && number(speed) > 0 { fact(mut info,"Maximum Bitrate:","$speed Mbps") }
+        if wireless && device.contains("AccessPoint.Ssid") {
+            fact(mut info,"SSID:",byteText(prop(device,"AccessPoint.Ssid")))
+            fact(mut info,"Signal strength:","${prop(device,"AccessPoint.Strength")}%")
+            fact(mut info,"Frequency:","${decimal(number(prop(device,"AccessPoint.Frequency")),1000)} GHz")
+            fact(mut info,"Maximum Bitrate:","${number(prop(device,"AccessPoint.MaxBitrate"))/1000} Mbps")
+        } else if wireless {
+            let wifi = command("iw",["dev",id.clone(),"link"]).replace("\t","")
+            fact(mut info,"SSID:",field(wifi,"SSID:"))
+            fact(mut info,"Signal strength:",field(wifi,"signal:"))
+            let freq = field(wifi,"freq:")
+            if freq != "" { fact(mut info,"Frequency:","$freq MHz") }
+            let bitrate = at(field(wifi,"tx bitrate:").split(" MBit/s"),0)
+            if bitrate != "" { fact(mut info,"Maximum Bitrate:","$bitrate Mbps") }
+        }
+        fact(mut info,"Hardware address:",read("$p/address"))
+        let v4 = ""
+        let v6 = ""
+        for row in ips.lines() {
+            let fields = words(row)
+            if at(at(fields,0).split("@"),0) != id { continue }
+            for i in 2..fields.len() {
+                if fields[i].contains(".") { v4.push(if v4 == "" { fields[i].clone() } else { "\r${fields[i]}" }) }
+                else if fields[i].contains(":") { v6.push(if v6 == "" { fields[i].clone() } else { "\r${fields[i]}" }) }
+            }
+        }
+        fact(mut info,"IPv4 address:",v4)
+        fact(mut info,"IPv6 address:",v6)
+        if !s.adapters.contains(id) {
+            let data = command("udevadm",["info","-q","property","-p",p.clone()])
+            let adapter = field(data,"ID_MODEL_FROM_DATABASE=")
+            s.adapters.insert(id.clone(),if adapter == "" { id.clone() } else { adapter.clone() })
+        }
+        let capacity = if s.options.dynamic || speed.starts_with("-") { 0 } else { number(speed)*125000 }
+        record(mut s,Meter { category:category.clone(),key:"net-$id",title:"${if kind == "Other" { "Network" } else { kind.clone() }} · $id",model:s.adapters.lookup(id) ?? id.clone(),color:"#c061cb",subtitle:"↓ ${units(rx,unit)}/s",label:withTemp("↑ ${units(tx,unit)}/s",temp),stats:info.clone(),extra:"Send",limit:capacity },rx,tx)
+    }
+}
+
+priv fn withMax(value:str,top:u64,unit:str) -> str { if top > 0 { "$value / $top $unit" } else { "$value $unit" } }
+
+priv fn accelerators(mut s: Sample) needs { std.sys.Fs,std.sys.Process } {
+    for dir in ["drm","accel"] {
+        let nodes = [name.clone() for name in files("/sys/class/$dir") if (name.starts_with("card") || name.starts_with("accel")) && !name.contains("-")]
+        let siblings = nodes.len()
+        let position:u64 = 0
+        for id in nodes {
+            position += 1
+            let p = "/sys/class/$dir/$id/device"
+            let u = read("$p/uevent")
+            let driver = field(u,"DRIVER=")
+            let kind = if dir == "drm" { "GPU" } else { "NPU" }
+            let pci = field(u,"PCI_SLOT_NAME=")
+            let nv = s.graphics.metrics.lookup(pci) ?? Map.new()
+            let model = s.graphics.names.lookup(pci) ?? driver.clone()
+            if driver == "nvidia" && !nv.contains("Load") {
+                let data = command("nvidia-smi",["-i",pci.clone(),"--query-gpu=name,utilization.gpu,memory.used,memory.total,temperature.gpu,power.draw,utilization.encoder,utilization.decoder,clocks.gr","--format=csv,noheader,nounits"])
+                if nvidia(mut s,id,data) { continue }
+            }
+            let busy = read("$p/gpu_busy_percent")
+            if busy == "" { busy = read("$p/busy_percent") }
+            if busy == "" { busy = read("$p/npu_busy_percent") }
+            let channels:Map<str,Vec<u64>> = Map.new()
+            let drm = s.engines.lookup(pci)
+            if drm is .Some(e) {
+                if busy == "" { busy = "${std.num.min(100,e.gpu)}" }
+                channels.insert("Encode",[std.num.min(100,e.encode)])
+                channels.insert("Decode",[std.num.min(100,e.decode)])
+            }
+            if nv.lookup("Load") is .Some(usage) { busy = "$usage" }
+            let npuTime = read("$p/npu_busy_time_us")
+            if npuTime != "" {
+                let micros = delta(mut s,"$id-npu",number(npuTime))
+                busy = "${std.num.min(100,micros/std.num.max(1,s.elapsed)/10)}"
+            }
+            let used = value("$p/mem_info_vram_used")
+            if dir == "accel" { used = value("$p/npu_memory_utilization") }
+            if used == 0 && drm is .Some(e) { used = e.memory }
+            let total = nv.lookup("Total") ?? value("$p/mem_info_vram_total")
+            used = nv.lookup("Memory") ?? used
+            let clock = nv.lookup("Clock speed") ?? 0
+            let temp:u64 = nv.lookup("Temperature") ?? 0
+            let watts:u64 = nv.lookup("Power") ?? 0
+            let freq = read("/sys/class/drm/$id/gt_cur_freq_mhz")
+            if dir == "accel" {
+                freq = read("$p/freq/current_freq")
+                if freq == "" { freq = read("$p/npu_current_frequency_mhz") }
+            }
+            if freq != "" { clock = number(freq) }
+            for h in files("$p/hwmon") {
+                let hw = "$p/hwmon/$h"
+                if value("$hw/freq1_input") > 0 { clock = value("$hw/freq1_input")/1000000 }
+                if value("$hw/temp1_input") > 0 { temp = value("$hw/temp1_input")/1000 }
+                if value("$hw/power1_average") > 0 { watts = value("$hw/power1_average")/1000 }
+            }
+            let video = read("$p/vcn_busy_percent")
+            if video != "" { channels.insert("Decode",[number(video)]) }
+            for k in ["Encode","Decode"] {
+                if nv.lookup(k) is .Some(v) { channels.insert(k.clone(),[v]) }
+            }
+            let shared = value("$p/mem_info_gtt_used")
+            let sharedTotal = value("$p/mem_info_gtt_total")
+            let memClock = nv.lookup("Memory speed") ?? 0
+            let limits:Map<str,u64> = Map.new()
+            limits.insert("Memory",total)
+            limits.insert("Shared",sharedTotal)
+            limits.insert("Clock speed",nv.lookup("Max clock") ?? 0)
+            limits.insert("Memory speed",nv.lookup("Max memory speed") ?? 0)
+            limits.insert("Power",nv.lookup("Max power") ?? 0)
+            if sharedTotal > 0 { channels.insert("Shared",[shared]) }
+            if memClock > 0 { channels.insert("Memory speed",[memClock]) }
+            if clock > 0 { channels.insert("Clock speed",[clock]) }
+            if temp > 0 { channels.insert("Temperature",[temp]) }
+            if watts > 0 { channels.insert("Power",[watts]) }
+            if used > 0 || total > 0 { channels.insert("Memory",[used]) }
+
+            let load = if busy == "" { "Unavailable" } else { "$busy%" }
+            let info = "*Utilization\t$load"
+            if clock > 0 { fact(mut info,if memClock > 0 { "=Clock Speed" } else { "*Clock Speed" },withMax("$clock",nv.lookup("Max clock") ?? 0,"MHz")) }
+            if watts > 0 { fact(mut info,"*Power Draw",if (nv.lookup("Max power") ?? 0) > 0 { "${decimal(watts,1000)} / ${(nv.lookup("Max power") ?? 0)/1000} W" } else { "${decimal(watts,1000)} W" }) }
+            if temp > 0 { fact(mut info,"*Temperature","$temp °C") }
+            let joint = (nv.lookup("Shared codec") ?? 0) == 1
+            if joint && channels.contains("Encode") { fact(mut info,"=Video encode/decode","${(channels.lookup("Encode") ?? [0])[0]}%") }
+            else if channels.contains("Encode") { fact(mut info,"=Video encode","${(channels.lookup("Encode") ?? [0])[0]}%") }
+            if !joint && channels.contains("Decode") { fact(mut info,"-Video decode","${(channels.lookup("Decode") ?? [0])[0]}%") }
+            if total > 0 { fact(mut info,if sharedTotal > 0 { "=Memory Usage" } else { "*Memory Usage" },"${units(used,s.options.mem)} / ${units(total,s.options.mem)}") }
+            else if used > 0 { fact(mut info,"*Memory Usage",units(used,s.options.mem)) }
+            if sharedTotal > 0 { fact(mut info,"-Shared Memory Usage","${units(shared,s.options.mem)} / ${units(sharedTotal,s.options.mem)}") }
+            if memClock > 0 { fact(mut info,"-Memory Speed",withMax("$memClock",nv.lookup("Max memory speed") ?? 0,"MHz")) }
+            if dir == "accel" {
+                let maxClock = read("$p/freq/hw_max_freq")
+                if maxClock == "" { maxClock = read("$p/npu_max_frequency_mhz") }
+                if maxClock != "" { fact(mut info,"Max clock:","$maxClock MHz") }
+            }
+            if dir == "drm" && s.graphics.names.len() == 1 {
+                fact(mut info,"OpenGL version:",s.gl)
+                fact(mut info,"Vulkan version:",s.vulkan)
+            }
+            let link = read("$p/current_link_speed")
+            if link != "" && link != "Unknown" { fact(mut info,"PCI Express speed:","$link ×${read("$p/current_link_width")}") }
+            let best = read("$p/max_link_speed")
+            if best != "" && best != "Unknown" { fact(mut info,"Max PCI Express speed:","$best ×${read("$p/max_link_width")}") }
+            fact(mut info,"Device address:",pci)
+            fact(mut info,"PCI ID:",field(u,"PCI_ID="))
+            fact(mut info,"Driver:",driver)
+            fact(mut info,"Power state:",read("$p/power/runtime_status"))
+            let title = if siblings > 1 { "$kind · ${position-1}" } else { kind.clone() }
+            record(mut s,Meter { limits:move limits,channels:move channels,key:id.clone(),title:title.clone(),model:model.clone(),subtitle:model.clone(),label:withTemp(load,temp),stats:info.clone(),color:"#e6614b",extra:if total > 0 { "VRAM" } else { "" } },number(busy),pct(used,total))
+        }
+    }
+}
+
+// Users can override misreported fan attributes in the configuration.
+priv fn corrected(p:str,fix:str,name:str) -> str needs { std.sys.Fs } {
+    let own = read("$fix/$name")
+    if own == "" { read("$p/$name") } else { own }
+}
+
+priv fn fans(mut s: Sample) needs { std.sys.Fs } {
+    let count:u64 = 0
+    for hw in files("/sys/class/hwmon") { for f in files("/sys/class/hwmon/$hw") { if f.starts_with("fan") && f.ends_with("_input") { count += 1 } } }
+    let position:u64 = 0
+    for hw in files("/sys/class/hwmon") {
+        let p = "/sys/class/hwmon/$hw"
+        let chip = read("$p/name")
+        let fix = "${s.configDir}/fans/$chip"
+        for f in files(p) {
+            if !f.starts_with("fan") || !f.ends_with("_input") { continue }
+            let name = f[0..f.len()-6].clone()
+            let raw = corrected(p,fix,f)
+            if raw == "" || raw.starts_with("-") { continue }
+            let rpm = number(raw)
+            let index = name[3..name.len()].clone()
+            let desc = corrected(p,fix,"${name}_label")
+            if desc == "" { desc = name.clone() }
+            let label = "$rpm RPM"
+            let info = "*Fan Speed\t$rpm RPM"
+            let temps:Vec<u64> = []
+            position += 1
+            let pwm = corrected(p,fix,"pwm$index")
+            if pwm != "" {
+                fact(mut info,"*PWM Percentage","${pct(number(pwm),255)}%")
+                if rpm == 0 { label = "${pct(number(pwm),255)}%" }
+            }
+            let temp = corrected(p,fix,"temp${index}_input")
+            if temp != "" {
+                label = withTemp(label,number(temp)/1000)
+                temps.push(number(temp)/1000)
+                fact(mut info,"*Current Temperature","${number(temp)/1000} °C")
+            }
+            fact(mut info,"Chip:",chip)
+            fact(mut info,"Sensor:",desc)
+            for k in ["min","max","target"] {
+                let v = corrected(p,fix,"${name}_$k")
+                if v != "" && !v.starts_with("-") { fact(mut info,match k { "min" => "Minimum:", "max" => "Maximum:", _ => "Target:" },"${number(v)} RPM") }
+            }
+            record(mut s,Meter { auxiliary:move temps,auxiliaryTitle:"Temperature",key:"$hw-$name",title:if count > 1 { "Fan · ${position-1}" } else { "Fan" },model:desc.clone(),subtitle:desc.clone(),label:label.clone(),stats:info.clone(),color:"#9141ac",limit:number(corrected(p,fix,"${name}_max")) },rpm,0)
+        }
+    }
+}
+
+priv fn batteryState(code:str) -> str {
+    match code { "1" => "Charging", "2" => "Discharging", "3" => "Empty", "4" => "Full", "5" => "Not charging", "6" => "Pending discharge", _ => "Unknown" }
+}
+
+priv fn batteryType(code:str) -> str {
+    match code { "2" => "Battery", "3" => "UPS", "4" => "Monitor", "5" => "Mouse", "6" => "Keyboard", "7" => "PDA", "8" => "Phone", "9" => "Media Player", "10" => "Tablet", "11" => "Computer", "12" => "Gaming Input", "13" => "Pen", "14" => "Touchpad", "15" => "Modem", "16" => "Network", "17" => "Headset", "18" => "Speakers", "19" => "Headphones", "20" => "Video", "21" => "Other Audio", "22" => "Remote Control", "23" => "Printer", "24" => "Scanner", "25" => "Camera", "26" => "Wearable", "27" => "Toy", "28" => "Bluetooth", _ => "Battery" }
+}
+
+priv fn technology(code:str) -> str {
+    match code { "1" => "Lithium ion", "2" => "Lithium polymer", "3" => "Lithium iron phosphate", "4" => "Lead acid", "5" => "Nickel cadmium", "6" => "Nickel metal hydride", _ => "" }
+}
+
+priv fn duration(seconds:u64) -> str {
+    let minutes = seconds/60
+    if minutes < 60 { "$minutes min" } else if minutes >= 2880 { "${minutes/1440} days ${minutes/60%24} h" } else { "${minutes/60} h ${minutes%60} min" }
+}
+
+// Prefers the kernel's reading in millionths, then UPower's in whole units.
+priv fn milliReading(path:str,fallback:str) -> u64 needs { std.sys.Fs } {
+    let kernel = value(path)
+    if kernel > 0 { kernel/1000 } else { milli(fallback) }
+}
+
+// The kernel lists built-in batteries. UPower adds peripherals the kernel does
+// not expose, and estimates such as the time left.
+priv fn batteries(mut s: Sample) needs { std.sys.Fs,std.sys.Clock } {
+    let ids:Vec<str> = []
+    for id in files("/sys/class/power_supply") { if read("/sys/class/power_supply/$id/type") == "Battery" && read("/sys/class/power_supply/$id/capacity") != "" { ids.push(id.clone()) } }
+    for up in s.registry.batteries {
+        let id = prop(up,"NativePath")
+        if id != "" && !ids.contains(id) && prop(up,"IsPresent") != "false" && prop(up,"Percentage") != "" { ids.push(id.clone()) }
+    }
+    let kinds:Vec<str> = []
+    for id in ids {
+        let up:Map<str,str> = Map.new()
+        for device in s.registry.batteries { if prop(device,"NativePath") == id { up = device.clone() } }
+        kinds.push(batteryType(prop(up,"Type")))
+    }
+    for index in 0..ids.len() {
+        let id = ids[index].clone()
+        let up:Map<str,str> = Map.new()
+        for device in s.registry.batteries { if prop(device,"NativePath") == id { up = device.clone() } }
+        let p = "/sys/class/power_supply/$id"
+        let capacity = read("$p/capacity")
+        if capacity == "" { capacity = at(prop(up,"Percentage").split("."),0) }
+        if capacity == "" { continue }
+        let x = std.num.min(number(capacity),100)
+        let status = read("$p/status")
+        if status == "" || status == "Unknown" { status = batteryState(prop(up,"State")) }
+        let maker = read("$p/manufacturer")
+        if maker == "" { maker = prop(up,"Vendor") }
+        let model = read("$p/model_name")
+        if model == "" { model = prop(up,"Model") }
+        let voltage = milliReading("$p/voltage_now",prop(up,"Voltage"))
+        let watts = value("$p/power_now")/1000
+        if watts == 0 { watts = value("$p/current_now")/1000*voltage/1000 }
+        if watts == 0 { watts = milli(prop(up,"EnergyRate")) }
+        let supply = if up.contains("PowerSupply") { prop(up,"PowerSupply") == "true" } else { read("$p/scope") != "Device" }
+        let out = status == "Discharging"
+        let info = "*Percentage\t$x%\n*State\t$status"
+        if supply || watts > 0 { fact(mut info,"*Power","${if out && watts > 0 { "-" } else { "" }}${decimal(watts,1000)} W") }
+        if voltage > 0 { fact(mut info,"*Voltage","${decimal(voltage,1000)} V") }
+        let energy = milliReading("$p/energy_now",prop(up,"Energy"))
+        if energy > 0 { fact(mut info,"*Energy","${decimal(energy,1000)} Wh") }
+        let full = number(prop(up,"TimeToFull"))
+        let left = number(prop(up,"TimeToEmpty"))
+        if left == 0 && watts > 0 && energy > 0 && out { left = energy*3600/watts }
+        if full > 0 { fact(mut info,"*Time to Full",duration(full)) } else if left > 0 { fact(mut info,"*Time to Empty",duration(left)) }
+        let cycles = value("$p/cycle_count")
+        if cycles == 0 { cycles = number(prop(up,"ChargeCycles")) }
+        if cycles > 0 { fact(mut info,"*Charge Cycles","$cycles") }
+        let temp = real(prop(up,"Temperature")).to_u64()
+        if temp > 0 { fact(mut info,"*Temperature","$temp °C") }
+        fact(mut info,"Type:",kinds[index])
+        let most = milliReading("$p/energy_full",prop(up,"EnergyFull"))
+        let design = milliReading("$p/energy_full_design",prop(up,"EnergyFullDesign"))
+        let health = if design > 0 && most > 0 { pct(most,design) } else { pct(value("$p/charge_full"),value("$p/charge_full_design")) }
+        if health > 0 { fact(mut info,"Capacity:","$health%") }
+        let empty = milliReading("$p/energy_empty",prop(up,"EnergyEmpty"))
+        if empty > 0 { fact(mut info,"Energy Empty:","${decimal(empty,1000)} Wh") }
+        if most > 0 { fact(mut info,"Energy Full:","${decimal(most,1000)} Wh") }
+        if design > 0 { fact(mut info,"Energy Full (design):","${decimal(design,1000)} Wh") }
+        let low = milliReading("$p/voltage_min_design",prop(up,"VoltageMinDesign"))
+        let high = milliReading("$p/voltage_max_design",prop(up,"VoltageMaxDesign"))
+        if low > 0 { fact(mut info,"Voltage min (design):","${decimal(low,1000)} V") }
+        if high > 0 { fact(mut info,"Voltage max (design):","${decimal(high,1000)} V") }
+        let cells = technology(prop(up,"Technology"))
+        fact(mut info,"Technology:",if cells == "" { read("$p/technology") } else { cells })
+        let serial = read("$p/serial_number")
+        fact(mut info,"Serial:",if serial == "" { prop(up,"Serial") } else { serial })
+        fact(mut info,"Powering System:",if supply { "Yes" } else { "No" })
+        if prop(up,"ChargeThresholdSupported") == "true" {
+            let types = read("$p/charge_types")
+            let limited = prop(up,"ChargeThresholdEnabled") == "true" || types.contains("[Long_Life]")
+            fact(mut info,"Charge Threshold:",if !limited { "No" } else if types.contains("[Long_Life]") { "Firmware" } else { "Yes" })
+        }
+        let start = read("$p/charge_control_start_threshold")
+        let end = read("$p/charge_control_end_threshold")
+        if start == "" && number(prop(up,"ChargeStartThreshold")) > 0 { start = prop(up,"ChargeStartThreshold") }
+        if end == "" && number(prop(up,"ChargeEndThreshold")) > 0 { end = prop(up,"ChargeEndThreshold") }
+        if start != "" { fact(mut info,"Charge Start Threshold:","$start%") }
+        if end != "" { fact(mut info,"Charge End Threshold:","$end%") }
+        let channels:Map<str,Vec<u64>> = Map.new()
+        if supply && status != "Unknown" {
+            channels.insert("Power in",[if out { 0 } else { watts }])
+            channels.insert("Power out",[if out { watts } else { 0 }])
+        }
+        let same:u64 = 0
+        let before:u64 = 0
+        for k in 0..kinds.len() {
+            if kinds[k] == kinds[index] {
+                same += 1
+                if k < index { before += 1 }
+            }
+        }
+        let week = if supply { batteryHistory(model,x) } else { [] }
+        let name = "$maker $model".trim()
+        record(mut s,Meter { kind:"Battery",week:move week,channels:move channels,key:id.clone(), title:if same > 1 { "${kinds[index]} · $before" } else { kinds[index].clone() },model:if name == "" { id.clone() } else { name.clone() },subtitle:if status == "Unknown" { name.clone() } else { status.clone() },label:withTemp("$x%",temp),stats:info.clone(),color:"#2ec27e" },x,0)
+    }
+}
+
+priv fn nvidia(mut s:Sample,id:str,data:str) -> bool {
+    let v = data.split(", ")
+    if v.len() < 8 || (std.num.parse_u64(v[1]) ?? 101) > 100 { return false }
+    let info = "*Utilization\t${v[1]}%\n*Power Draw\t${v[5]} W\n*Temperature\t${v[4]} °C\n=Video encode\t${v[6]}%\n-Video decode\t${v[7]}%\n*Memory Usage\t${v[2]} / ${v[3]} MiB"
+    let channels:Map<str,Vec<u64>> = Map.new()
+    channels.insert("Encode",[n(v,6)])
+    channels.insert("Decode",[n(v,7)])
+    channels.insert("Temperature",[n(v,4)])
+    channels.insert("Power",[(std.num.parse_f64(v[5]) ?? 0.0).to_u64()*1000])
+    channels.insert("Memory",[n(v,2)*1048576])
+    if v.len() > 8 { channels.insert("Clock speed",[n(v,8)]) }
+    record(mut s,Meter {channels:move channels,key:id.clone(),title:"GPU · $id",model:v[0].clone(),subtitle:v[0].clone(),label:"${v[1]}%",stats:move info,color:"#e6614b",extra:"VRAM"},n(v,1),pct(n(v,2),n(v,3)))
+    true
+}
+

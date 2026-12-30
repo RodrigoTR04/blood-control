@@ -1,0 +1,79 @@
+namespace control
+
+// Memory per process, close to PSS without reading smaps: anonymous and shmem
+// pages count in full, file pages are divided by how many processes map them.
+priv struct Shares {
+    stamp:u64 = 0
+    factor:Map<str,f64> = Map.new()
+}
+
+priv fn mappings(data:str) -> Map<str,u64> {
+    let sizes:Map<str,u64> = Map.new()
+    for line in data.lines() {
+        let slash = line.find("/") ?? line.len()
+        if slash == line.len() || line.ends_with(" (deleted)") { continue }
+        let bracket = line.find("[") ?? line.len()
+        if bracket < slash { continue }
+        let head = line[0..slash].clone()
+        let range = at(head.split(" "),0).split("-")
+        let start = hexWide(at(range,0))
+        let end = hexWide(at(range,1))
+        if end <= start { continue }
+        let path = line[slash..line.len()].clone()
+        sizes.insert(path.clone(),(sizes.lookup(path) ?? 0)+end-start)
+    }
+    sizes
+}
+
+priv fn hexWide(s:str) -> u64 {
+    if s.len() > 15 { return 0 }
+    hex(s)
+}
+
+// Harmonic mean of the number of processes behind each mapped byte.
+priv fn shareFactor(sizes:Map<str,u64>,counts:Map<str,u64>) -> f64 {
+    let total:f64 = 0.0
+    let weighted:f64 = 0.0
+    for path in sizes.keys_view() {
+        let size = (sizes.lookup(path) ?? 0).to_f64()
+        total += size
+        weighted += size/std.num.max(counts.lookup(path) ?? 1,1).to_f64()
+    }
+    if weighted <= 0.0 { 1.0 } else { total/weighted }
+}
+
+priv fn shares(mut s:Sample,pids:Vec<str>) needs { std.sys.Fs } {
+    if s.shares.stamp != 0 && diff(s.stamp,s.shares.stamp) < 5000 { return }
+    s.shares.stamp = s.stamp
+    let counts:Map<str,u64> = Map.new()
+    let all:Vec<Map<str,u64>> = []
+    for pid in pids {
+        let sizes = mappings(read("/proc/$pid/maps"))
+        for path in sizes.keys_view() { counts.insert(path.clone(),(counts.lookup(path) ?? 0)+1) }
+        all.push(move sizes)
+    }
+    s.shares.factor = Map.new()
+    for i in 0..pids.len() {
+        if all[i].len() > 0 { s.shares.factor.insert(pids[i].clone(),shareFactor(all[i],counts)) }
+    }
+}
+
+priv fn proportional(status:str,factor:f64) -> Option<u64> {
+    let anon = field(status,"RssAnon:")
+    if anon == "" { return .None }
+    let shared = n(words(field(status,"RssFile:")),0).to_f64()/std.num.max(factor,1.0)
+    .Some((n(words(anon),0)+n(words(field(status,"RssShmem:")),0)+shared.to_u64())*1024)
+}
+
+test "file pages are shared between the processes that map them" {
+    let maps = "00400000-00500000 r-xp 00000000 08:01 1 /usr/bin/app\n7f0000000000-7f0000300000 r--p 00000000 08:01 2 /usr/lib/lib one.so\n7f1000000000-7f1000100000 rw-p 00000000 00:00 0 [heap]\n7f2000000000-7f2000100000 r--p 0 08:01 3 /tmp/x (deleted)"
+    let sizes = mappings(maps)
+    assert sizes.len() == 2
+    assert sizes.lookup("/usr/lib/lib one.so") == .Some(3145728)
+    let counts:Map<str,u64> = Map.new()
+    counts.insert("/usr/bin/app",1)
+    counts.insert("/usr/lib/lib one.so",3)
+    assert shareFactor(sizes,counts) == 2.0
+    assert proportional("RssAnon:\t100 kB\nRssFile:\t200 kB\nRssShmem:\t10 kB",2.0) == .Some(215040)
+    assert proportional("Name:\tkthreadd",1.0) is .None
+}

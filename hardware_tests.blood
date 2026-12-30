@@ -1,0 +1,73 @@
+namespace control
+
+// Fixtures for hardware that is rarely at hand.
+test "fans honour overrides, maximum speed and PWM" {
+    provide { std.sys.MemFs } {
+        let p = "/sys/class/hwmon/hwmon3"
+        std.sys.Fs.make_dir_all(p)?
+        std.sys.Fs.make_dir_all("/cfg/fans/dell_smm")?
+        std.sys.write_text("$p/name","dell_smm")?
+        std.sys.write_text("$p/fan1_input","2400")?
+        std.sys.write_text("$p/pwm1","128")?
+        std.sys.write_text("$p/temp1_input","61000")?
+        std.sys.write_text("/cfg/fans/dell_smm/fan1_max","4800")?
+        std.sys.write_text("/cfg/fans/dell_smm/fan1_label","Left fan")?
+        let s = Sample { configDir:"/cfg" }
+        fans(mut s)
+        assert s.meters.len() == 1
+        assert s.meters[0].title == "Fan"
+        assert s.meters[0].model == "Left fan"
+        assert s.meters[0].limit == 4800
+        assert s.meters[0].label == "2400 RPM (61 °C)"
+        assert s.meters[0].stats.contains("PWM Percentage\t50%")
+    }
+}
+
+test "ZFS cache counts as available and RAM reports its hottest module" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/proc/spl/kstat/zfs")?
+        std.sys.write_text("/proc/meminfo","MemTotal: 1000 kB\nMemAvailable: 200 kB\nMemFree: 100 kB")?
+        std.sys.write_text("/proc/spl/kstat/zfs/arcstats","c_min    4    102400\nsize    4    409600")?
+        for i in 0..2 {
+            std.sys.Fs.make_dir_all("/sys/class/hwmon/hwmon$i")?
+            std.sys.write_text("/sys/class/hwmon/hwmon$i/name","spd5118")?
+            std.sys.write_text("/sys/class/hwmon/hwmon$i/temp1_input",if i == 0 { "41000" } else { "46500" })?
+        }
+        let s = Sample {}
+        memory(mut s)
+        assert s.memory == 50
+        assert s.meters[0].label == "50% (46 °C)"
+    }
+}
+
+test "UPower supplies peripherals and signed power" {
+    provide { std.sys.Host } {
+        provide { std.sys.MemFs } {
+            let mouse:Map<str,str> = Map.new()
+            for pair in [["NativePath","hidpp_battery_0"],["Type","5"],["Model","MX"],["Percentage","80.5"],["State","2"],["PowerSupply","false"],["TimeToEmpty","7200"]] { mouse.insert(pair[0].clone(),pair[1].clone()) }
+            let pack:Map<str,str> = Map.new()
+            for pair in [["NativePath","BAT9"],["Type","2"],["Percentage","50"],["State","2"],["PowerSupply","true"],["EnergyRate","12.5"]] { pack.insert(pair[0].clone(),pair[1].clone()) }
+            let s = Sample {}
+            s.registry.batteries = [move mouse,move pack]
+            batteries(mut s)
+            assert s.meters.len() == 2
+            assert s.meters[0].title == "Mouse" && s.meters[0].label == "80%"
+            assert s.meters[0].stats.contains("Time to Empty\t2 h 0 min")
+            assert !s.meters[0].channels.contains("Power in")
+            assert s.meters[1].stats.contains("Power\t-12.5 W")
+            assert (s.meters[1].channels.lookup("Power out") ?? [])[0] == 12500
+        }
+    }
+}
+
+test "older CPUs fall back to BogoMIPS and report hypervisors" {
+    assert highest("clock\t: 1500.0MHz\nclock\t: 1700.5MHz",["cpu MHz","clock"]) == 1700
+    assert virtualization("flags : svm ",true,false) == "KVM / AMD-V"
+    assert virtualization("",false,true) == "Xen"
+    assert virtualization("",false,false) == "Unsupported"
+}
+
+test "sockets and mounts are services, missing units are not" {
+    let rows = parseServices("a.socket loaded active listening A\nb.mount loaded active mounted B\nc.service not-found inactive dead C\nd.timer loaded active waiting D",true)
+    assert rows.len() == 2
+}

@@ -1,0 +1,653 @@
+namespace control
+
+// One layout serves tasks and services. Indices are stable identifiers: saved
+// preferences, cells and sorting all refer to them.
+priv fn columnNames() -> Vec<str> { ["Name","PID","CPU","Memory","Swap","Drive","Network","GPU","GPU Memory","Threads","State","Description"] }
+
+// A control that requests an action on the selected row. Unit triggers apply
+// to services, the others to processes and groups.
+priv struct Trigger {
+    w:u64
+    verb:str
+    unit:bool
+}
+
+priv struct Table {
+    inspector:Inspector = Inspector {}
+    pane:u64
+    top:u64
+    title:u64
+    subtitle:u64
+    search:u64
+    empty:u64
+    popup:Popup
+    filters:Vec<u64>
+    clear:u64
+    view:u64
+    model:u64
+    selection:u64
+    columns:Vec<u64>
+    checks:Vec<u64>
+    treeMode:u64
+    reset:u64
+    collapse:u64
+    details:u64
+    triggers:Vec<Trigger>
+    signatures:Vec<str> = []
+    programs:Map<str,u64> = Map.new()
+    folded:Set<str> = Set.new()
+    expandAll:bool = false
+    sort:u64 = 2
+    descending:bool = true
+    items:Vec<Row> = []
+    selected:str = ""
+    pending:str = ""
+    target:Row = Row { id:"",name:"" }
+    service:bool
+    systemd:bool
+}
+
+priv fn trigger(mut list:Vec<Trigger>,w:u64,verb:str,unit:bool) { list.push(Trigger { w:w,verb:verb.clone(),unit:unit }) }
+
+priv fn table(service:bool,systemd:bool) -> Table needs { Gtk,std.mem.Arena } {
+    let pane = Gtk.box_new(1,12)
+    Gtk.style(pane,c"page")
+
+    let search = Gtk.search()
+    Gtk.placeholder(search,translated("Type a name or PID to search"))
+    Gtk.size(search,420,-1)
+    Gtk.halign(search,3)
+    let _ = Gtk.connect(search,c"stop-search",Gtk.onClick().raw(),search,0,0)
+    visible(search,false)
+    Gtk.add(pane,search)
+
+    let top = Gtk.box_new(0,12)
+    let names = Gtk.box_new(1,2)
+    Gtk.expand(names,1)
+    Gtk.valign(names,3)
+    let title = label("","title-1")
+    let subtitle = label("","dim-label")
+    for w in [title,subtitle] {
+        Gtk.ellipsis(w,3)
+        Gtk.add(names,w)
+    }
+    Gtk.add(top,names)
+    let side = Gtk.box_new(1,6)
+    Gtk.valign(side,2)
+    Gtk.add(top,side)
+    let bar = Gtk.box_new(0,6)
+    Gtk.halign(bar,2)
+    Gtk.add(side,bar)
+    Gtk.add(pane,top)
+
+    let options = Gtk.box_new(1,2)
+    let treeMode = Gtk.check(translated("Tree View"))
+    Gtk.add(options,treeMode)
+    Gtk.add(options,Gtk.separator(0))
+    Gtk.add(options,label("Columns","menu-heading"))
+    let checks:Vec<u64> = []
+    let titles = columnNames()
+    for i in 0..titles.len() {
+        let w = Gtk.check(translated(titles[i]))
+        visible(w,i != 0 && (service || i != 11))
+        Gtk.add(options,w)
+        checks.push(w)
+    }
+    Gtk.add(options,Gtk.separator(0))
+    let reset = menuItem(options,"Reset to Default","")
+    let more = Gtk.menuButton()
+    Gtk.menuChild(more,caption("mc-general-properties-symbolic","View"))
+    Gtk.menuPopover(more,popover(options))
+    Gtk.add(bar,more)
+    let collapse = button("mc-list-collapse-symbolic","Expand All")
+    Gtk.add(bar,collapse)
+
+    let triggers:Vec<Trigger> = []
+    let linked = Gtk.box_new(0,0)
+    Gtk.style(linked,c"linked")
+    if service {
+        for pair in [["media-playback-start-symbolic","Start"],["media-playback-stop-symbolic","Stop"],["view-refresh-symbolic","Restart"]] {
+            let w = button(pair[0],pair[1])
+            trigger(mut triggers,w,pair[1],true)
+            Gtk.add(linked,w)
+        }
+    }
+    for pair in [["media-playback-stop-symbolic","Stop"],["mc-cross-small-circle-filled-symbolic","Force Stop"]] {
+        let w = button(pair[0],pair[1])
+        trigger(mut triggers,w,pair[1],false)
+        Gtk.add(linked,w)
+    }
+    Gtk.add(bar,linked)
+    let details = button("mc-details-symbolic","Details")
+    Gtk.add(bar,details)
+
+    let filters:Vec<u64> = []
+    let clear = button("mc-arrow-circular-top-right-symbolic","Remove Filters")
+    if service {
+        let row = Gtk.box_new(0,6)
+        Gtk.halign(row,2)
+        let group = Gtk.box_new(0,0)
+        Gtk.style(group,c"linked")
+        for pair in [["mc-service-running","Running"],["mc-service-failed","Failed"],["mc-service-stopped","Stopped"],["mc-service-disabled","Disabled"]] {
+            let w = Gtk.toggle(c"")
+            Gtk.buttonChild(w,caption(pair[0],pair[1]))
+            filters.push(w)
+            Gtk.add(group,w)
+        }
+        Gtk.add(row,group)
+        Gtk.add(row,clear)
+        Gtk.add(side,row)
+    }
+
+    let model = Gtk.strings(0)
+    let selection = Gtk.selection(model)
+    Gtk.autoselect(selection,0)
+    Gtk.canUnselect(selection,1)
+    let view = Gtk.columnView(selection)
+    Gtk.columnsMove(view,1)
+    let columns:Vec<u64> = []
+    for i in 0..titles.len() {
+        let factory = Gtk.factory()
+        let _ = Gtk.connect(factory,c"setup",Gtk.onSetup().raw(),i,0,0)
+        let _ = Gtk.connect(factory,c"bind",Gtk.onBind().raw(),i,0,0)
+        let _ = Gtk.connect(factory,c"unbind",Gtk.onUnbind().raw(),i,0,0)
+        let col = Gtk.columnNew(translated(titles[i]),factory)
+        Gtk.columnSorter(col,Gtk.sorterNew(0,0,0))
+        Gtk.columnResize(col,1)
+        if i == 0 || i == 11 {
+            Gtk.columnExpand(col,1)
+            Gtk.columnWidth(col,260)
+        } else { Gtk.columnWidth(col,match i { 1 => 80, 2 => 94, 3 => 118, 4 => 90, 7 => 86, 8 => 112, 9 => 86, _ => 98 }) }
+        Gtk.columnAdd(view,col)
+        columns.push(col)
+    }
+    let _ = Gtk.connect(view,c"activate",Gtk.onActivate().raw(),0,0,0)
+    // GTK builds one title per column inside the header. Numbers align with
+    // the trailing edge, so their titles do too.
+    let heading = Gtk.first(Gtk.first(view))
+    for i in 0..columns.len() {
+        if heading == 0 { break }
+        if i > 0 && i < 10 {
+            let inner = Gtk.first(heading)
+            Gtk.halign(inner,2)
+        }
+        heading = Gtk.next(heading)
+    }
+    bindLocal(view,c"Right",1)
+    bindLocal(view,c"Left",2)
+    let frame = Gtk.scroll()
+    Gtk.policy(frame,1,1)
+    Gtk.child(frame,view)
+    Gtk.grow(frame,1)
+    Gtk.style(frame,c"card")
+    Gtk.style(frame,c"table-frame")
+    Gtk.overflow(frame,1)
+    let layers = Gtk.overlay()
+    Gtk.overlayChild(layers,frame)
+    let empty = Gtk.status()
+    Gtk.statusIcon(empty,c"system-search-symbolic")
+    Gtk.style(empty,c"compact")
+    Gtk.targetable(empty,0)
+    visible(empty,false)
+    Gtk.layer_picture(layers,empty)
+    Gtk.grow(layers,1)
+    Gtk.add(pane,layers)
+
+    let popup = context(view)
+    Gtk.store(view,c"selection",selection)
+    popup.details = menuItem(popup.menu,"Details","Ctrl+I")
+    Gtk.add(popup.menu,Gtk.separator(0))
+    if service {
+        for pair in [["Start","Ctrl+S"],["Stop","Ctrl+E"],["Restart","Ctrl+R"],["Enable",""],["Disable",""]] {
+            trigger(mut triggers,menuItem(popup.menu,pair[0],pair[1]),pair[0],true)
+        }
+    }
+    for pair in [["Stop","Ctrl+E"],["Force Stop","Ctrl+X"],["Pause",""],["Resume",""],["Hang Up","SIGHUP"],["Interrupt","SIGINT"],["User Signal 1","SIGUSR1"],["User Signal 2","SIGUSR2"]] {
+        trigger(mut triggers,menuItem(popup.menu,pair[0],pair[1]),pair[0],false)
+    }
+    Table { pane:pane,top:top,title:title,subtitle:subtitle,search:search,empty:empty,popup:move popup,filters:move filters,clear:clear,view:view,model:model,selection:selection,columns:move columns,checks:move checks,treeMode:treeMode,reset:reset,collapse:collapse,details:details,triggers:move triggers,service:service,systemd:systemd }
+}
+
+// ---- cells
+
+priv fn cellKey(i:u64) -> std.ffi.CStr {
+    match i { 0 => c"cell0", 1 => c"cell1", 2 => c"cell2", 3 => c"cell3", 4 => c"cell4", 5 => c"cell5", 6 => c"cell6", 7 => c"cell7", 8 => c"cell8", 9 => c"cell9", 10 => c"cell10", _ => c"cell11" }
+}
+
+// The name cell holds an expander, an icon and a label. Every other cell is a
+// label. Row data hangs off the model item, so cells can be painted both when
+// GTK recycles them while scrolling and when a sample changes the text.
+priv fn paintCell(cell:u64,item:u64,col:u64) needs { Gtk,std.mem.Arena } {
+    if Gtk.fetch(item,c"text") == 0 { return }
+    let text = at((Gtk.words(item,c"text").to_str() ?? "").split("\t"),col)
+    if col != 0 {
+        Gtk.text(cell,cstr(text))
+        if (Gtk.fetch(item,c"dim") & (1 << col)) != 0 { Gtk.style(cell,c"dim-label") } else { Gtk.unstyle(cell,c"dim-label") }
+        return
+    }
+    let arrow = Gtk.first(cell)
+    let icon = Gtk.next(arrow)
+    let name = Gtk.next(icon)
+    let fold = Gtk.fetch(item,c"fold")
+    Gtk.marginStart(arrow,(std.num.min(Gtk.fetch(item,c"depth"),7)*20).to_i32())
+    Gtk.opacity(arrow,if fold == 0 { 0.0 } else { 1.0 })
+    Gtk.targetable(arrow,if fold == 0 { 0 } else { 1 })
+    Gtk.icon(arrow,if fold == 2 { c"pan-down-symbolic" } else { c"pan-end-symbolic" })
+    let kind = Gtk.fetch(item,c"kind")
+    visible(icon,kind != 1)
+    if kind == 1 { Gtk.style(name,c"heading") } else { Gtk.unstyle(name,c"heading") }
+    if kind == 2 { Gtk.setIcon(icon,Gtk.fetch(item,c"gicon")) }
+    else if kind != 1 {
+        Gtk.setName(icon,match kind { 3 => c"mc-service-running", 4 => c"mc-service-failed", 5 => c"mc-service-stopped", 6 => c"mc-service-disabled", 7 => c"application-x-executable", _ => c"mc-process" })
+    }
+    Gtk.text(name,cstr(text))
+    let background = Gtk.next(name)
+    let away = Gtk.fetch(item,c"away") != 0
+    visible(background,away)
+    if away { Gtk.tip(background,translated("Running in background")) }
+}
+
+@c_fn("control_setup")
+pub fn control_setup(_factory:u64,cell:u64,col:u64) {
+    provide { Gtk } {
+        if col != 0 {
+            let w = Gtk.label(c"")
+            Gtk.align(w,if col >= 10 { 0.0 } else { 1.0 })
+            Gtk.ellipsis(w,3)
+            Gtk.style(w,c"cell")
+            Gtk.setCell(cell,w)
+            return
+        }
+        let box = Gtk.box_new(0,8)
+        Gtk.style(box,c"cell")
+        let arrow = Gtk.button_new()
+        Gtk.style(arrow,c"flat")
+        Gtk.style(arrow,c"expander")
+        Gtk.focusable(arrow,0)
+        Gtk.valign(arrow,3)
+        let _ = Gtk.connect(arrow,c"clicked",Gtk.onFold().raw(),box,0,0)
+        Gtk.add(box,arrow)
+        let icon = Gtk.image()
+        Gtk.iconSize(icon,20)
+        Gtk.add(box,icon)
+        let name = Gtk.label(c"")
+        Gtk.align(name,0.0)
+        Gtk.ellipsis(name,3)
+        Gtk.add(box,name)
+        let background = Gtk.image()
+        Gtk.setName(background,c"mc-app-background-symbolic")
+        Gtk.style(background,c"dim-label")
+        Gtk.add(box,background)
+        Gtk.setCell(cell,box)
+    }
+}
+
+@c_fn("control_bind")
+pub fn control_bind(_factory:u64,cell:u64,col:u64) {
+    provide { Gtk,std.mem.Arena } {
+        let item = Gtk.cellItem(cell)
+        let w = Gtk.cellChild(cell)
+        if item == 0 || w == 0 { return }
+        Gtk.store(item,cellKey(col),w)
+        Gtk.store(w,c"row",Gtk.cellPos(cell).to_u64()+1)
+        paintCell(w,item,col)
+    }
+}
+
+@c_fn("control_unbind")
+pub fn control_unbind(_factory:u64,cell:u64,col:u64) {
+    provide { Gtk } {
+        let item = Gtk.cellItem(cell)
+        if item != 0 && Gtk.fetch(item,cellKey(col)) == Gtk.cellChild(cell) { Gtk.store(item,cellKey(col),0) }
+    }
+}
+
+// Expanders and activation leave a row number on the view for the main loop.
+@c_fn("control_fold")
+pub fn control_fold(_button:u64,cell:u64) {
+    provide { Gtk } {
+        let w = cell
+        while w != 0 && Gtk.fetch(w,c"is-table") == 0 { w = Gtk.parent(w) }
+        if w != 0 { Gtk.store(w,c"fold",Gtk.fetch(cell,c"row")) }
+    }
+}
+
+@c_fn("control_activate")
+pub fn control_activate(view:u64,pos:u32,_data:u64) { provide { Gtk } { Gtk.store(view,c"activate",pos.to_u64()+1) } }
+
+@c_fn("control_free")
+pub fn control_free(p:u64) { provide { Gtk } { Gtk.freeText(p) } }
+
+// ---- rows
+
+priv fn query(t:Table) -> str needs { Gtk } { std.text.lower(Gtk.query(t.search).to_str() ?? "").trim() }
+
+priv fn matches(r:Row,name:str,filter:str) -> bool {
+    filter == "" || std.text.lower("$name ${r.name} ${r.comm} ${r.pid} ${r.app} ${r.desktop} ${r.detail}").contains(filter) || fuzzy(std.text.lower(name),filter)
+}
+
+// Resolves the desktop entry behind an application group.
+priv fn program(mut t:Table,id:str) -> u64 needs { Gtk,std.mem.Arena } {
+    if id == "" { return 0 }
+    if !t.programs.contains(id) { t.programs.insert(id.clone(),if id.contains("/") { 0 } else { Gtk.app(cstr("$id.desktop")) }) }
+    t.programs.lookup(id) ?? 0
+}
+
+priv fn counted(n:u64,title:str) -> str needs { Gtk,std.mem.Arena } { 
+    let text = translated(title).to_str() ?? title.clone()
+    if n == 1 && text == title && text.ends_with("s") { text = if text.ends_with("sses") { text[0..text.len()-2].clone() } else { text[0..text.len()-1].clone() } }
+    "$n $text"
+}
+
+// Clicks can land while a sample is being taken, so the selection is read
+// again right before the rows are replaced.
+priv fn noteSelection(mut t:Table) needs { Gtk } {
+    let pos = position(t)
+    let key = if pos < t.items.len() { rowKey(t.items[pos]) } else { "" }
+    t.selected = move key
+}
+
+priv fn updateTasks(mut t:Table,s:Sample) needs { Gtk,std.mem.Arena } {
+    noteSelection(mut t)
+    let filter = query(t)
+    let nested = Gtk.checked(t.treeMode) != 0
+    let tasks = [r.clone() for r in listed(s.processes) if matches(r,r.name,filter)]
+    sortRows(mut tasks,t.sort,t.descending)
+    let rows:Vec<Row> = []
+    let apps:Vec<Row> = []
+    let members:Map<str,Vec<u64>> = Map.new()
+    for entry in appRows(s.apps,s.processes) {
+        let item = entry.row.clone()
+        members.insert(item.desktop.clone(),entry.pids.clone())
+        if !matches(entry.row,item.name,filter) { continue }
+        item.background = s.background.contains(item.desktop)
+        apps.push(move item)
+    }
+    sortRows(mut apps,t.sort,t.descending)
+    Gtk.text(t.title,cstr(counted(apps.len(),"Running Apps")))
+    Gtk.text(t.subtitle,cstr(counted(s.processes.len(),"Running Processes")))
+    let tree = family(s.processes)
+    section(mut rows,t,"apps","Apps",apps.len())
+    if !t.folded.contains("section-apps") {
+        for app in apps {
+            // A process can belong to two applications, for example an
+            // editor started from a terminal.
+            let kids:Vec<Row> = []
+            for pid in members.lookup(app.desktop) ?? [] {
+                let kid = s.processes[tree.index.lookup(pid) ?? 0].clone()
+                kid.appChild = true
+                kid.owner = app.desktop.clone()
+                kids.push(move kid)
+            }
+            nest(mut rows,t,app,kids,nested,s.options.merge)
+        }
+    }
+    section(mut rows,t,"tasks","Processes",tasks.len())
+    if !t.folded.contains("section-tasks") { place(mut rows,t,tasks,nested,1,s.options.merge) }
+    present(mut t,move rows,s)
+}
+
+priv fn updateServices(mut t:Table,units:Vec<Row>,s:Sample) needs { Gtk,std.mem.Arena } {
+    noteSelection(mut t)
+    let filter = query(t)
+    let mask = filterMask(t)
+    let nested = Gtk.checked(t.treeMode) != 0
+    let counts:Vec<u64> = [0,0,0,0]
+    let shown:Vec<Row> = []
+    for r in units {
+        let state = serviceState(r)
+        counts[state] += 1
+        if (mask == 0 || (mask & (1 << state)) != 0) && matches(r,r.name,filter) { shown.push(r.clone()) }
+    }
+    sortRows(mut shown,t.sort,t.descending)
+    let states = ["Running","Failed","Stopped","Disabled"]
+    for i in 0..states.len() { Gtk.tip(t.filters[i],cstr("${counts[i]} ${translated(states[i]).to_str() ?? ""}")) }
+    if units.len() == 0 {
+        Gtk.text(t.title,translated("Loading"))
+        Gtk.text(t.subtitle,c"")
+    } else {
+        Gtk.text(t.title,cstr(counted(units.len(),"Total Services")))
+        Gtk.text(t.subtitle,if mask == 0 && filter == "" { cstr("${counts[0]} ${std.text.lower(translated("Running").to_str() ?? "")}  ·  ${counts[1]} ${std.text.lower(translated("Failed").to_str() ?? "")}") } else { cstr("${shown.len()} / ${units.len()}") })
+    }
+    let children:Map<str,Vec<Row>> = Map.new()
+    for r in s.processes {
+        if r.unit == "" { continue }
+        let key = "${r.userUnit}:${r.unit}"
+        let kids = children.remove(key) ?? []
+        kids.push(r.clone())
+        children.insert(key.clone(),move kids)
+    }
+    let rows:Vec<Row> = []
+    for user in [true,false] {
+        let part = [r.clone() for r in shown if r.userUnit == user]
+        if part.len() == 0 { continue }
+        let id = if user { "user" } else { "system" }
+        section(mut rows,t,id,if user { "User Services" } else { "System Services" },part.len())
+        if t.folded.contains("section-$id") { continue }
+        for unit in part { nest(mut rows,t,unit,children.remove("$user:${unit.id}") ?? [],nested,s.options.merge) }
+    }
+    present(mut t,move rows,s)
+}
+
+priv fn section(mut rows:Vec<Row>,t:Table,id:str,title:str,count:u64) needs { Gtk,std.mem.Arena } {
+    if count == 0 { return }
+    let key = "section-$id"
+    rows.push(Row { id:key.clone(),name:translated(title).to_str() ?? title.clone(),section:true,branch:true,open:!t.folded.contains(key) })
+}
+
+// Hands the arranged rows to GTK. Only rows whose content changed are touched,
+// and of those only the cells currently on screen are repainted.
+priv fn present(mut t:Table,move rows:Vec<Row>,s:Sample) needs { Gtk,std.mem.Arena } {
+    t.items = move rows
+    visible(t.empty,t.items.len() == 0 && (query(t) != "" || filterMask(t) != 0))
+    Gtk.statusTitle(t.empty,translated(if t.service { "No services match the current filters" } else { "No Results Found" }))
+    while t.signatures.len() > t.items.len() {
+        let _ = t.signatures.pop() ?? ""
+        Gtk.dropAt(t.model,t.signatures.len().to_u32())
+    }
+    while t.signatures.len() < t.items.len() {
+        Gtk.push(t.model,c"")
+        t.signatures.push("")
+    }
+    let cores = if s.meters.len() > 0 { s.meters[0].cores.len() } else { 1 }
+    let chosen = std.u32.MAX
+    for i in 0..t.items.len() {
+        let r = t.items[i]
+        if t.selected != "" && rowKey(r) == t.selected { chosen = i.to_u32() }
+        let values = rowText(r,s.options,cores)
+        let dim:u64 = 0
+        if s.options.muted { for j in 1..10 { if values[j] == "0%" || values[j].starts_with("0 ") { dim += 1 << j } } }
+        let owner = if r.pid == 0 { r.desktop.clone() } else { r.app.clone() }
+        let app = if owner != "" { program(mut t,owner) } else { 0 }
+        let gicon = if app == 0 { 0 } else { Gtk.appIcon(app) }
+        let kind:u64 = if r.section { 1 } else if gicon != 0 { 2 } else if t.service && r.pid == 0 { 3+serviceState(r) } else if r.pid == 0 { 7 } else { 0 }
+        let fold:u64 = if !r.branch { 0 } else if r.open { 2 } else { 1 }
+        let text = std.text.join(values,"\t")
+        let signature = "$text\t$dim $kind $gicon $fold ${r.depth} ${r.background}"
+        if signature == t.signatures[i] { continue }
+        let item = Gtk.item(t.model,i.to_u32())
+        Gtk.storeOwned(item,c"text",Gtk.duplicate(cstr(text)),Gtk.onFree().raw())
+        Gtk.store(item,c"dim",dim)
+        Gtk.store(item,c"kind",kind)
+        Gtk.store(item,c"gicon",gicon)
+        Gtk.store(item,c"fold",fold)
+        Gtk.store(item,c"depth",r.depth)
+        Gtk.store(item,c"away",if r.background { 1 } else { 0 })
+        for j in 0..t.columns.len() {
+            let cell = Gtk.fetch(item,cellKey(j))
+            if cell != 0 { paintCell(cell,item,j) }
+        }
+        Gtk.release(item)
+        t.signatures[i] = signature.clone()
+    }
+    if Gtk.chosen(t.selection) != chosen { Gtk.choose(t.selection,chosen) }
+}
+
+priv fn columnTotals(t:Table,s:Sample) needs { Gtk,std.mem.Arena } {
+    let gpu:u64 = 0
+    let found = false
+    for m in s.meters {
+        if m.key.starts_with("card") && m.graph.len() > 0 {
+            gpu = std.num.max(gpu,m.graph[m.graph.len()-1])
+            found = true
+        }
+    }
+    let names = columnNames()
+    for i in [2u64,3,7] {
+        let name = translated(names[i]).to_str() ?? names[i].clone()
+        let total = if i == 2 { s.cpu } else if i == 3 { s.memory } else { gpu }
+        Gtk.columnTitle(t.columns[i],cstr(if i == 7 && !found { name.clone() } else { "$name  $total%" }))
+    }
+}
+
+// ---- interaction
+
+priv fn position(t:Table) -> u64 needs { Gtk } { Gtk.chosen(t.selection).to_u64() }
+
+// Applies sorting, column, tree and search controls. Returns true when the
+// rows must be arranged again.
+priv fn tableControls(mut t:Table,code:u64) -> bool needs { Gtk,std.mem.Arena } {
+    let changed = false
+    noteSelection(mut t)
+    let pos = position(t)
+
+    let sorter = Gtk.sorter(t.view)
+    let primary = Gtk.sorterColumn(sorter)
+    for i in 0..t.columns.len() {
+        if t.columns[i] != primary { continue }
+        // A fresh numeric column is most useful with the largest values first.
+        if i != t.sort && i >= 2 && i <= 9 && Gtk.sorterOrder(sorter) == 0 { Gtk.sortBy(t.view,primary,1) }
+        let down = Gtk.sorterOrder(sorter) != 0
+        if i != t.sort || down != t.descending {
+            t.sort = i
+            t.descending = down
+            changed = true
+        }
+    }
+    for i in 1..t.checks.len() {
+        let on = Gtk.checked(t.checks[i])
+        if on != Gtk.columnShown(t.columns[i]) { Gtk.columnShow(t.columns[i],on) }
+    }
+    if pop(t.reset) {
+        resetColumns(t)
+        changed = true
+    }
+    let nested = Gtk.checked(t.treeMode) != 0
+    Gtk.sensitive(t.collapse,if nested { 1 } else { 0 })
+    if pop(t.collapse) || (code == 13 && nested) {
+        t.expandAll = !t.expandAll
+        t.folded = Set.new()
+        Gtk.buttonChild(t.collapse,caption("mc-list-collapse-symbolic",if t.expandAll { "Collapse All" } else { "Expand All" }))
+        changed = true
+    }
+    let fold = event(t.view,c"fold")
+    if fold > 0 && fold <= t.items.len() {
+        toggleFold(mut t,fold-1)
+        changed = true
+    }
+    let arrow = event(t.view,c"shortcut")
+    if arrow != 0 && pos < t.items.len() && t.items[pos].branch && t.items[pos].open == (arrow == 2) {
+        toggleFold(mut t,pos)
+        changed = true
+    }
+    let activated = event(t.view,c"activate")
+    if activated > 0 && activated <= t.items.len() {
+        if t.items[activated-1].section {
+            toggleFold(mut t,activated-1)
+            changed = true
+        } else { fire(t.details) }
+    }
+    if t.service {
+        let active = filterMask(t) != 0
+        visible(t.clear,active)
+        if pop(t.clear) { for w in t.filters { Gtk.set(w,0) } }
+    }
+    changed
+}
+
+priv fn toggleFold(mut t:Table,pos:u64) {
+    let key = foldKey(t.items[pos])
+    if t.folded.contains(key) { let _ = t.folded.remove(key) } else { let _ = t.folded.insert(key) }
+}
+
+// Resuming or starting something is harmless. Everything else asks first.
+priv fn needsConsent(verb:str) -> bool { verb != "Start" && verb != "Resume" && verb != "Enable" }
+
+priv fn consequence(verb:str,r:Row) -> str {
+    let scope = if r.processes > 1 { "This application runs ${r.processes} processes. " } else if r.pid != 0 { "PID ${r.pid}. " } else { "" }
+    scope.push(match verb {
+        "Force Stop" => "The process ends immediately and unsaved work is lost."
+        "Stop" => if r.pid == 0 && r.members.len() == 0 { "Anything that depends on this service may stop working." } else { "Unsaved work may be lost." }
+        "Restart" => "The service is briefly unavailable while it restarts."
+        "Disable" => "The service no longer starts automatically."
+        "Pause" => "It stops responding until you resume it."
+        _ => "How a process reacts to this signal depends on the program."
+    })
+    scope
+}
+
+// Keeps the window alive while a task runs.
+priv fn pump(task:std.tasks.Task<str,std.tasks.NoError>) needs { Gtk } {
+    while !std.tasks.Task.is_finished(task) {
+        while Gtk.iterate(0,0) != 0 {}
+        Gtk.sleep(5000)
+    }
+}
+
+priv fn interact(mut t:Table,win:u64,toasts:u64,code:u64) -> bool needs { Gtk,std.tasks.Tasks,std.mem.Arena,std.sys.Process,std.sys.Fs,Linux } {
+    let pos = position(t)
+    let ok = pos < t.items.len() && !t.items[pos].section
+    let child = ok && t.items[pos].pid != 0
+    let unit = t.service && !child
+    let menu = event(t.view,c"open") != 0
+    if (menu || code == 27) && ok { Gtk.popup(t.popup.win) }
+    if pop(t.popup.details) {
+        Gtk.dismiss(t.popup.win)
+        fire(t.details)
+    }
+    let verb = if !ok { "" } else if code == 14 { "Stop" } else if code == 15 && !unit { "Force Stop" } else if code == 17 && unit { "Start" } else if code == 18 && unit { "Restart" } else { "" }
+    for a in t.triggers {
+        visible(a.w,a.unit == unit && (t.systemd || (a.verb != "Enable" && a.verb != "Disable")))
+        Gtk.sensitive(a.w,if ok { 1 } else { 0 })
+        if pop(a.w) && ok {
+            Gtk.dismiss(t.popup.win)
+            verb = a.verb.clone()
+        }
+    }
+    Gtk.sensitive(t.details,if ok { 1 } else { 0 })
+    if code == 16 && ok { fire(t.details) }
+    let wanted = inspect(mut t,win,pos)
+    if wanted != "" && ok { verb = wanted.clone() }
+    if verb != "" && ok {
+        t.pending = verb.clone()
+        t.target = t.items[pos].clone()
+        if needsConsent(verb) {
+            let action = translated(verb).to_str() ?? verb.clone()
+            confirm(win,t.pane,"$action “${t.target.name}”?",consequence(verb,t.target),verb)
+        } else { Gtk.store(t.pane,c"answer",1) }
+    }
+    let answer = event(t.pane,c"answer")
+    if answer == 0 || t.pending == "" { return false }
+    let run = answer == 1
+    if run {
+        // Rows move while the prompt is open. Act on the entry it named, and
+        // only when a group still has the same members.
+        let current = t.target.clone()
+        for r in t.items { if rowKey(r) == rowKey(t.target) { current = r.clone() } }
+        if std.text.join(current.members,",") != std.text.join(t.target.members,",") { toast(toasts,"The process group changed. Try the action again.") }
+        else {
+            let target = t.target.clone()
+            let verb = t.pending.clone()
+            let systemd = t.systemd
+            let message = ""
+            scope {
+                let worker = fork { act(target,verb,systemd) }
+                pump(worker)
+                message = std.tasks.Task.join_ok(move worker)
+            }
+            toast(toasts,message)
+        }
+    }
+    t.pending = ""
+    run
+}
