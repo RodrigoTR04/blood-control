@@ -5,13 +5,12 @@
 #
 msgid ""
 msgstr ""
-"Project-Id-Version: missioncenter\n"
+"Project-Id-Version: blood-control\n"
 "Report-Msgid-Bugs-To: \n"
 "POT-Creation-Date: 2026-11-25 11:51+0200\n"
 "PO-Revision-Date: 2026-12-06 20:04+0000\n"
 "Last-Translator: indep-arg <brianedmanu@users.noreply.hosted.weblate.org>\n"
-"Language-Team: Spanish <https://hosted.weblate.org/projects/mission-center/"
-"mission-center/es/>\n"
+"Language-Team: Spanish\n"
 "Language: es\n"
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
@@ -19,12 +18,6 @@ msgstr ""
 "Plural-Forms: nplurals=2; plural=n != 1;\n"
 "X-Generator: Weblate 2026.12.2.dev0\n"
 
-#: data/io.missioncenter.MissionCenter.desktop.in:2
-#: data/io.missioncenter.MissionCenter.metainfo.xml.in:4
-msgid "Mission Center"
-msgstr "Mission Center"
-
-#: data/io.missioncenter.MissionCenter.desktop.in:9
 msgid ""
 "Task manager;Resource monitor;System monitor;Processor;Processes;Performance "
 "monitor;CPU;GPU;Disc;Disk;Memory;Network;Utilisation;Utilization;Service;Services;Service "
@@ -36,15 +29,9 @@ msgstr ""
 "de servicios;Lista de servicios;Servicios del sistema;Servicios del "
 "usuario;systemd;systemctl"
 
-#: data/io.missioncenter.MissionCenter.metainfo.xml.in:6
-msgid "Mission Center Developers"
-msgstr "Desarrolladores de Mission Center"
-
-#: data/io.missioncenter.MissionCenter.metainfo.xml.in:17
 msgid "Monitor system resource usage"
 msgstr "Supervisar el uso de los recursos del sistema"
 
-#: data/io.missioncenter.MissionCenter.metainfo.xml.in:19
 msgid ""
 "Monitor your CPU, Memory, Disk, Network and GPU usage, accompanied by a per "
 "app and process breakdown of these statistics"
@@ -52,15 +39,12 @@ msgstr ""
 "Supervisar el uso de CPU, memoria, disco, red y GPU, con un desglose de "
 "estas estadísticas por aplicación y proceso"
 
-#: data/io.missioncenter.MissionCenter.metainfo.xml.in:20
 msgid "Features:"
 msgstr "Características:"
 
-#: data/io.missioncenter.MissionCenter.metainfo.xml.in:22
 msgid "Monitor overall or per-thread CPU usage"
 msgstr "Supervisar el uso de CPU global o por hilo"
 
-#: data/io.missioncenter.MissionCenter.metainfo.xml.in:23
 msgid ""
 "See system process, thread, and handle count, uptime, clock speed (base and "
 "current), cache sizes"
@@ -68,23 +52,18 @@ msgstr ""
 "Ver el número de procesos, hilos e identificadores del sistema, el tiempo de "
 "actividad, la velocidad de reloj (base y actual) y el tamaño de las cachés"
 
-#: data/io.missioncenter.MissionCenter.metainfo.xml.in:24
 msgid "Monitor RAM and Swap usage"
 msgstr "Supervisar el uso de RAM y de intercambio"
 
-#: data/io.missioncenter.MissionCenter.metainfo.xml.in:25
 msgid "See a breakdown of how the memory is being used by the system"
 msgstr "Ver un desglose de cómo usa el sistema la memoria"
 
-#: data/io.missioncenter.MissionCenter.metainfo.xml.in:26
 msgid "Monitor Disk utilization and transfer rates"
 msgstr "Supervisar el uso del disco y las tasas de transferencia"
 
-#: data/io.missioncenter.MissionCenter.metainfo.xml.in:27
 msgid "Monitor network utilization and transfer speeds"
 msgstr "Supervisar el uso de la red y las velocidades de transferencia"
 
-#: data/io.missioncenter.MissionCenter.metainfo.xml.in:28
 msgid ""
 "See network interface information such as network card name, connection type "
 "(Wi-Fi or Ethernet), wireless speeds and frequency, hardware address, IP "
@@ -94,7 +73,6 @@ msgstr ""
 "el tipo de conexión (Wi-Fi o Ethernet), la velocidad y la frecuencia "
 "inalámbricas, la dirección de hardware y la dirección IP"
 
-#: data/io.missioncenter.MissionCenter.metainfo.xml.in:31
 msgid ""
 "Monitor overall GPU usage, video encoder and decoder usage, memory usage and "
 "power consumption, powered by the popular NVTOP project"
@@ -103,28 +81,22 @@ msgstr ""
 "de video, el uso de memoria y el consumo de energía, gracias al popular "
 "proyecto NVTOP"
 
-#: data/io.missioncenter.MissionCenter.metainfo.xml.in:34
 msgid "Monitor system fans"
 msgstr "Supervisar los ventiladores del sistema"
 
-#: data/io.missioncenter.MissionCenter.metainfo.xml.in:35
 msgid "Monitor battery charge and see detailed battery information"
 msgstr ""
 "Supervisar la carga de la batería y ver información detallada sobre ella"
 
-#: data/io.missioncenter.MissionCenter.metainfo.xml.in:36
 msgid "See a breakdown of resource usage by app and process"
 msgstr "Ver un desglose del uso de recursos por aplicación y proceso"
 
-#: data/io.missioncenter.MissionCenter.metainfo.xml.in:37
 msgid "View and control system services using systemd or OpenRC"
 msgstr "Ver y controlar los servicios del sistema mediante systemd u OpenRC"
 
-#: data/io.missioncenter.MissionCenter.metainfo.xml.in:38
 msgid "Supports a minified summary view for simple monitoring"
 msgstr "Ofrece una vista resumida compacta para una supervisión sencilla"
 
-#: data/io.missioncenter.MissionCenter.metainfo.xml.in:39
 msgid ""
 "Use hardware accelerated rendering for all the graphs in an effort to reduce "
 "CPU and overall resource usage"
@@ -132,11 +104,9 @@ msgstr ""
 "Usa renderizado acelerado por hardware en todos los gráficos para reducir el "
 "uso de CPU y de recursos en general"
 
-#: data/io.missioncenter.MissionCenter.metainfo.xml.in:43
 msgid "Limitations (there is ongoing work to overcome all of these):"
 msgstr "Limitaciones (se está trabajando para superarlas todas):"
 
-#: data/io.missioncenter.MissionCenter.metainfo.xml.in:45
 msgid ""
 "Per-process network monitoring requires manual setup, see the project wiki "
 "for more information"
@@ -144,61 +114,50 @@ msgstr ""
 "La supervisión de red por proceso requiere una configuración manual; "
 "consulte la wiki del proyecto para obtener más información"
 
-#: data/io.missioncenter.MissionCenter.metainfo.xml.in:46
 msgid "Intel GPU monitoring is only supported for Broadwell and later GPUs"
 msgstr ""
 "La supervisión de GPU Intel solo es compatible con GPU Broadwell y "
 "posteriores"
 
-#: data/io.missioncenter.MissionCenter.metainfo.xml.in:48
 msgid "Comments, suggestions, bug reports and contributions welcome"
 msgstr ""
 "Se aceptan comentarios, sugerencias, informes de errores y contribuciones"
 
-#: data/io.missioncenter.MissionCenter.metainfo.xml.in:69
 msgid "Per-thread CPU utilization and detailed processor information"
 msgstr "Uso de CPU por hilo e información detallada del procesador"
 
-#: data/io.missioncenter.MissionCenter.metainfo.xml.in:73
 msgid "RAM and swap usage, memory composition and memory module details"
 msgstr ""
 "Uso de RAM y de intercambio, composición de la memoria y detalles de los "
 "módulos de memoria"
 
-#: data/io.missioncenter.MissionCenter.metainfo.xml.in:77
 msgid "Activity, transfer rates and capacity for each storage device"
 msgstr ""
 "Actividad, tasas de transferencia y capacidad de cada dispositivo de "
 "almacenamiento"
 
-#: data/io.missioncenter.MissionCenter.metainfo.xml.in:82
 msgid "Ethernet throughput, with adapter, hardware address and IP details"
 msgstr ""
 "Tasa de transferencia Ethernet, con datos del adaptador, la dirección de "
 "hardware y las direcciones IP"
 
-#: data/io.missioncenter.MissionCenter.metainfo.xml.in:86
 msgid "Wi-Fi throughput, with signal strength, frequency and IP details"
 msgstr ""
 "Tasa de transferencia Wi-Fi, con intensidad de la señal, frecuencia y "
 "direcciones IP"
 
-#: data/io.missioncenter.MissionCenter.metainfo.xml.in:90
 msgid ""
 "GPU utilization, video encoding and decoding, memory usage and power draw"
 msgstr ""
 "Uso de GPU, codificación y decodificación de video, uso de memoria y consumo "
 "de energía"
 
-#: data/io.missioncenter.MissionCenter.metainfo.xml.in:94
 msgid "Fan speed and temperature history for every fan in the system"
 msgstr "Historial de velocidad y temperatura de cada ventilador del sistema"
 
-#: data/io.missioncenter.MissionCenter.metainfo.xml.in:98
 msgid "Resource usage broken down by running apps and processes"
 msgstr "Uso de recursos desglosado por aplicaciones y procesos en ejecución"
 
-#: data/io.missioncenter.MissionCenter.metainfo.xml.in:103
 msgid ""
 "System services tab, showing the list of running services and associated "
 "actions"
@@ -206,31 +165,24 @@ msgstr ""
 "Pestaña de servicios del sistema, con la lista de servicios en ejecución y "
 "sus acciones"
 
-#: data/io.missioncenter.MissionCenter.metainfo.xml.in:108
 msgid "The CPU page using the dark color scheme"
 msgstr "La página de CPU con el esquema de colores oscuro"
 
-#: data/io.missioncenter.MissionCenter.metainfo.xml.in:113
 msgid "The disk page using the dark color scheme"
 msgstr "La página de disco con el esquema de colores oscuro"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:46
 msgid "Which page is shown on application startup"
 msgstr "Qué página se muestra al iniciar la aplicación"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:51
 msgid "Interface Style"
 msgstr "Estilo de la interfaz"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:52
 msgid "If light or dark interface style should be used"
 msgstr "Si se debe usar el estilo de interfaz claro u oscuro"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:58
 msgid "DEPRECATED! NO LONGER IN USE!"
 msgstr "¡OBSOLETO! ¡YA NO SE USA!"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:64
 msgid ""
 "How fast should the data be refreshed and the UI updated (in increments of "
 "50ms)"
@@ -238,77 +190,62 @@ msgstr ""
 "Con qué frecuencia se actualizan los datos y la interfaz (en incrementos de "
 "50 ms)"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:70
 msgid "How many points should be displayed on each chart?"
 msgstr "¿Cuántos puntos se muestran en cada gráfico?"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:75
 msgid "Whether or not to use bits or bytes (default) for memory"
 msgstr "Si se usan bits o bytes (predeterminado) para la memoria"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:80
 msgid "Whether or not to use base-10 or base-2 (default) for memory"
 msgstr "Si se usa base 10 o base 2 (predeterminado) para la memoria"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:85
 msgid "Whether or not to use bits or bytes (default) for drive speed + size"
 msgstr ""
 "Si se usan bits o bytes (predeterminado) para la velocidad y el tamaño de "
 "los discos"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:90
 msgid ""
 "Whether or not to use base-10 or base-2 (default) for drive speed + size"
 msgstr ""
 "Si se usa base 10 o base 2 (predeterminado) para la velocidad y el tamaño de "
 "los discos"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:95
 msgid "Whether or not to use bits (default) or Bytes for network speed"
 msgstr "Si se usan bits (predeterminado) o bytes para la velocidad de la red"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:100
 msgid "Whether or not to use base-10 (default) or base-2 for network speed"
 msgstr "Si se usa base 10 (predeterminado) o base 2 para la velocidad de la red"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:105
 msgid ""
 "Whether to set graph max to interface max (false) or the max observed (true)"
 msgstr ""
 "Si el máximo del gráfico es el máximo de la interfaz (falso) o el máximo "
 "observado (verdadero)"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:110
 #: resources/ui/preferences/apps_services_page.blp:36
 msgid "Parent and child process stats are shown individually or merged upwards"
 msgstr ""
 "Si las estadísticas de los procesos hijo se muestran por separado o sumadas "
 "en el proceso padre"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:115
 msgid "Column sorting is persisted across app restarts"
 msgstr "La ordenación de las columnas se mantiene al reiniciar la aplicación"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:120
 msgid "Column order is persisted across app restarts"
 msgstr "El orden de las columnas se mantiene al reiniciar la aplicación"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:125
 msgid ""
 "Show CPU usage for Apps and Processes scaled to the number of available cores"
 msgstr ""
 "Mostrar el uso de CPU de aplicaciones y procesos escalado al número de "
 "núcleos disponibles"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:130
 msgid "Show a separator between each column in the Apps view"
 msgstr "Mostrar un separador entre columnas en la vista de aplicaciones"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:135
 msgid "Gray out values that equal zero in the Apps view"
 msgstr "Atenuar los valores iguales a cero en la vista de aplicaciones"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:140
 msgid ""
 "Show apps, processes and services as a tree, nesting child processes under "
 "their parents"
@@ -316,145 +253,110 @@ msgstr ""
 "Mostrar aplicaciones, procesos y servicios en forma de árbol, con los "
 "procesos hijo anidados bajo sus padres"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:145
 msgid "The column name by which the Apps page view is sorted"
 msgstr "Nombre de la columna por la que se ordena la vista de aplicaciones"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:150
 msgid "The sorting direction of the Apps page view"
 msgstr "Dirección de ordenación de la vista de aplicaciones"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:155
 msgid "The order of columns in the Apps page view"
 msgstr "Orden de las columnas en la vista de aplicaciones"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:160
 msgid "The column name by which the Services page view is sorted"
 msgstr "Nombre de la columna por la que se ordena la vista de servicios"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:165
 msgid "The sorting direction of the Services page view"
 msgstr "Dirección de ordenación de la vista de servicios"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:170
 msgid "The order of columns in the Services page view"
 msgstr "Orden de las columnas en la vista de servicios"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:176
 msgid "Which graph is shown on the CPU performance page"
 msgstr "Qué gráfico se muestra en la página de rendimiento de la CPU"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:182
 msgid "Which graph is shown on the bottom graph of the CPU performance page"
 msgstr ""
 "Qué gráfico se muestra en la parte inferior de la página de rendimiento de "
 "la CPU"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:187
 msgid "Show kernel times in the CPU graphs"
 msgstr "Mostrar los tiempos del kernel en los gráficos de la CPU"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:192
 msgid "Which page is shown on application startup, in the performance tab"
 msgstr ""
 "Qué página se muestra al iniciar la aplicación, en la pestaña de rendimiento"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:198
 msgid "Should performance graphs be smooth or jagged"
 msgstr "Si los gráficos de rendimiento son suaves o dentados"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:203
 msgid "Should graphs be animated"
 msgstr "Si se animan los gráficos"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:208
 msgid "Show CPU information by default"
 msgstr "Mostrar información de la CPU de forma predeterminada"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:213
 msgid "Show memory information by default"
 msgstr "Mostrar información de la memoria de forma predeterminada"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:218
 #: resources/ui/preferences/performance_page.blp:70
 msgid "Show disk information by default"
 msgstr "Mostrar información del disco de forma predeterminada"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:223
 #: resources/ui/preferences/performance_page.blp:75
 msgid "Show network information by default"
 msgstr "Mostrar información de red de forma predeterminada"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:228
 msgid "Show wired network devices by default"
 msgstr "Mostrar los dispositivos de red cableados de forma predeterminada"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:233
 msgid "Show wireless network devices by default"
 msgstr "Mostrar los dispositivos de red inalámbricos de forma predeterminada"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:238
 msgid "Show VPN network devices by default"
 msgstr "Mostrar los dispositivos de red VPN de forma predeterminada"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:243
 msgid "Show virtual network devices (Docker, Multipass, Bridge) by default"
 msgstr ""
 "Mostrar los dispositivos de red virtuales (Docker, Multipass, puente) de "
 "forma predeterminada"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:248
 msgid "Show other network devices (Bluetooth, InfiniBand, WWAN) by default"
 msgstr ""
 "Mostrar otros dispositivos de red (Bluetooth, InfiniBand, WWAN) de forma "
 "predeterminada"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:253
 #: resources/ui/preferences/performance_page.blp:103
 msgid "Show GPU information by default"
 msgstr "Mostrar información de la GPU de forma predeterminada"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:258
-#: data/io.missioncenter.MissionCenter.gschema.xml:263
 #: resources/ui/preferences/performance_page.blp:108
 msgid "Show fan information by default"
 msgstr "Mostrar información de los ventiladores de forma predeterminada"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:268
 msgid "Show the mem composition widget"
 msgstr "Mostrar el widget de la composición de la memoria"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:273
 msgid "Show the swap graph"
 msgstr "Mostrar el gráfico de intercambio"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:279
 msgid "Middle Graph's Content and visibility"
 msgstr "Contenido y visibilidad del gráfico central"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:285
 msgid "Bottom Graph's Content and visibility"
 msgstr "Contenido y visibilidad del gráfico inferior"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:291
 msgid "The ordering of entries in the application sidebar"
 msgstr "El orden de las entradas en la barra lateral de la aplicación"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:297
 msgid "Graphs that should be hidden in the application sidebar"
 msgstr "Gráficos ocultos en la barra lateral de la aplicación"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:302
 msgid ""
 "Per-device visibility overrides (semicolon-separated name:show or name:hide "
 "entries)"
 msgstr ""
 "Visibilidad personalizada por dispositivo (entradas nombre:show o "
 "nombre:hide separadas por punto y coma)"
-
-#: data/io.missioncenter.MissionCenter.gschema.xml:307
-msgid "If it's your first time running Mission Center"
-msgstr "Si es la primera vez que se ejecuta Mission Center"
 
 #: resources/ui/apps_page/page.blp:87
 msgid "Collapse all apps and processes"
@@ -2067,10 +1969,6 @@ msgstr "Abrir la _wiki"
 msgid "Show _First Run Dialog"
 msgstr "Mostrar el diálogo de _inicio"
 
-#: resources/ui/window.blp:262
-msgid "_About Mission Center"
-msgstr "_Acerca de Mission Center"
-
 #: src/apps_page/mod.rs:294
 #, rust-format
 msgid "{} Running App"
@@ -2692,19 +2590,6 @@ msgstr "Aplicación"
 msgid "Copy logs to clipboard"
 msgstr "Copiar registros al portapapeles"
 
-#: src/first_run_dialog.rs:139
-msgid ""
-"Mission Center is installed as a Snap package, which runs in a sandbox that "
-"can't change system settings. Per-process network usage is unavailable in "
-"the Snap package. The wiki describes how to enable CPU power draw and fan "
-"readings on the host."
-msgstr ""
-"Mission Center está instalado como paquete Snap, que se ejecuta en un "
-"entorno aislado que no puede cambiar la configuración del sistema. El uso de "
-"red por proceso no está disponible en el paquete Snap. La wiki explica cómo "
-"activar las lecturas de consumo de energía de la CPU y de los ventiladores "
-"en el sistema anfitrión."
-
 #: src/first_run_dialog.rs:157
 #, rust-format
 msgid "The additional setup is unavailable: {}"
@@ -2728,10 +2613,6 @@ msgid ""
 "changes."
 msgstr ""
 "Reinicie el equipo en cuanto pueda para revertir los cambios por completo."
-
-#: src/first_run_dialog.rs:323
-msgid "Restart Mission Center to apply changes?"
-msgstr "¿Reiniciar Mission Center para aplicar los cambios?"
 
 #: src/first_run_dialog.rs:325
 msgid "Success!"

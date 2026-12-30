@@ -5,14 +5,13 @@
 #
 msgid ""
 msgstr ""
-"Project-Id-Version: missioncenter\n"
+"Project-Id-Version: blood-control\n"
 "Report-Msgid-Bugs-To: \n"
 "POT-Creation-Date: 2026-11-25 11:51+0200\n"
 "PO-Revision-Date: 2026-11-27 22:47+0000\n"
 "Last-Translator: Aindriú Mac Giolla Eoin "
 "<aindriu80@users.noreply.hosted.weblate.org>\n"
-"Language-Team: Irish <https://hosted.weblate.org/projects/mission-center/"
-"mission-center/ga/>\n"
+"Language-Team: Irish\n"
 "Language: ga\n"
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
@@ -21,12 +20,6 @@ msgstr ""
 "6 && n<11) ? 3 : 4;\n"
 "X-Generator: Weblate 2026.12.dev0\n"
 
-#: data/io.missioncenter.MissionCenter.desktop.in:2
-#: data/io.missioncenter.MissionCenter.metainfo.xml.in:4
-msgid "Mission Center"
-msgstr "Ionad Misean"
-
-#: data/io.missioncenter.MissionCenter.desktop.in:9
 msgid ""
 "Task manager;Resource monitor;System monitor;Processor;Processes;Performance "
 "monitor;CPU;GPU;Disc;Disk;Memory;Network;Utilisation;Utilization;Service;Services;Service "
@@ -38,30 +31,21 @@ msgstr ""
 "Córais; Seirbhísí Úsáideora; systemd; systemctl;Task manager;Resource "
 "monitor;System monitor;Proces"
 
-#: data/io.missioncenter.MissionCenter.metainfo.xml.in:6
-msgid "Mission Center Developers"
-msgstr "Forbróirí Ionad Misean"
-
-#: data/io.missioncenter.MissionCenter.metainfo.xml.in:17
 msgid "Monitor system resource usage"
 msgstr "Monatóireacht a dhéanamh ar úsáid acmhainní córais"
 
-#: data/io.missioncenter.MissionCenter.metainfo.xml.in:19
 msgid ""
 "Monitor your CPU, Memory, Disk, Network and GPU usage, accompanied by a per "
 "app and process breakdown of these statistics"
 msgstr ""
 "Monatóireacht a dhéanamh ar do úsáid LAP, Cuimhne, Diosca, Líonra agus GPU"
 
-#: data/io.missioncenter.MissionCenter.metainfo.xml.in:20
 msgid "Features:"
 msgstr "Gnéithe:"
 
-#: data/io.missioncenter.MissionCenter.metainfo.xml.in:22
 msgid "Monitor overall or per-thread CPU usage"
 msgstr "Monatóireacht a dhéanamh ar úsáid LAP iomlán nó in aghaidh"
 
-#: data/io.missioncenter.MissionCenter.metainfo.xml.in:23
 msgid ""
 "See system process, thread, and handle count, uptime, clock speed (base and "
 "current), cache sizes"
@@ -69,23 +53,18 @@ msgstr ""
 "Féach próiseas an chórais, comhaireamh snáithe agus láimhseála, uptime, luas "
 "clog (bonn agus reatha), méideanna taisce"
 
-#: data/io.missioncenter.MissionCenter.metainfo.xml.in:24
 msgid "Monitor RAM and Swap usage"
 msgstr "Monatóireacht a dhéanamh ar úsáid RAM agus Babhtáil"
 
-#: data/io.missioncenter.MissionCenter.metainfo.xml.in:25
 msgid "See a breakdown of how the memory is being used by the system"
 msgstr "Féach miondealú ar an gcaoi a bhfuil an chuimhne á húsáid ag an gcóras"
 
-#: data/io.missioncenter.MissionCenter.metainfo.xml.in:26
 msgid "Monitor Disk utilization and transfer rates"
 msgstr "Monatóireacht a dhéanamh ar rátaí úsáid agus aistrithe"
 
-#: data/io.missioncenter.MissionCenter.metainfo.xml.in:27
 msgid "Monitor network utilization and transfer speeds"
 msgstr "Monatóireacht a dhéanamh ar úsáid líonra agus luasanna aistrithe"
 
-#: data/io.missioncenter.MissionCenter.metainfo.xml.in:28
 msgid ""
 "See network interface information such as network card name, connection type "
 "(Wi-Fi or Ethernet), wireless speeds and frequency, hardware address, IP "
@@ -95,7 +74,6 @@ msgstr ""
 "nó Ethernet), luasanna agus minicíocht gan sreang, seoladh crua-earraí, "
 "seoladh IP"
 
-#: data/io.missioncenter.MissionCenter.metainfo.xml.in:31
 msgid ""
 "Monitor overall GPU usage, video encoder and decoder usage, memory usage and "
 "power consumption, powered by the popular NVTOP project"
@@ -104,31 +82,25 @@ msgstr ""
 "díchódóra, úsáid cuimhne agus tomhaltas cumhachta, faoi thiomáint ag an "
 "tionscadal tóir NVTOP"
 
-#: data/io.missioncenter.MissionCenter.metainfo.xml.in:34
 msgid "Monitor system fans"
 msgstr "lucht leanúna an chórais monatóireachta"
 
-#: data/io.missioncenter.MissionCenter.metainfo.xml.in:35
 msgid "Monitor battery charge and see detailed battery information"
 msgstr ""
 "Monatóireacht a dhéanamh ar mhuirear na ceallraí agus féachaint ar fhaisnéis "
 "mhionsonraithe faoi na ceallraí"
 
-#: data/io.missioncenter.MissionCenter.metainfo.xml.in:36
 msgid "See a breakdown of resource usage by app and process"
 msgstr "Féach miondealú ar úsáid acmhainní de réir aip agus próisis"
 
-#: data/io.missioncenter.MissionCenter.metainfo.xml.in:37
 msgid "View and control system services using systemd or OpenRC"
 msgstr ""
 "Féach ar sheirbhísí córais agus rialaigh iad ag baint úsáide as systemd nó "
 "OpenRC"
 
-#: data/io.missioncenter.MissionCenter.metainfo.xml.in:38
 msgid "Supports a minified summary view for simple monitoring"
 msgstr "Tacaíonn sé le dearcadh achoimre mionraithe le haghaidh monatóire"
 
-#: data/io.missioncenter.MissionCenter.metainfo.xml.in:39
 msgid ""
 "Use hardware accelerated rendering for all the graphs in an effort to reduce "
 "CPU and overall resource usage"
@@ -136,11 +108,9 @@ msgstr ""
 "Úsáid rindreáil luathaithe crua-earraí do na graif go léir chun an LAP agus "
 "úsáid foriomlán acmhainní a laghdú"
 
-#: data/io.missioncenter.MissionCenter.metainfo.xml.in:43
 msgid "Limitations (there is ongoing work to overcome all of these):"
 msgstr "Teorainneacha (tá obair leanúnach ann chun iad seo go léir a shárú):"
 
-#: data/io.missioncenter.MissionCenter.metainfo.xml.in:45
 msgid ""
 "Per-process network monitoring requires manual setup, see the project wiki "
 "for more information"
@@ -148,59 +118,48 @@ msgstr ""
 "Teastaíonn socrú láimhe chun monatóireacht a dhéanamh ar an líonra ar "
 "leibhéal an phróisis; féach vicí an tionscadail chun tuilleadh eolais a fháil"
 
-#: data/io.missioncenter.MissionCenter.metainfo.xml.in:46
 msgid "Intel GPU monitoring is only supported for Broadwell and later GPUs"
 msgstr ""
 "Ní thacaítear le monatóireacht ar GPUanna Intel ach amháin i gcás GPUanna "
 "Broadwell agus cinn níos déanaí"
 
-#: data/io.missioncenter.MissionCenter.metainfo.xml.in:48
 msgid "Comments, suggestions, bug reports and contributions welcome"
 msgstr ""
 "Fáiltítear roimh thuairimí, mholtaí, tuairiscí ar fhabhtanna agus tuairimí"
 
-#: data/io.missioncenter.MissionCenter.metainfo.xml.in:69
 msgid "Per-thread CPU utilization and detailed processor information"
 msgstr ""
 "Úsáid LAP in aghaidh an tsnáithe agus faisnéis mhionsonraithe faoin "
 "bpróiseálaí"
 
-#: data/io.missioncenter.MissionCenter.metainfo.xml.in:73
 msgid "RAM and swap usage, memory composition and memory module details"
 msgstr ""
 "Úsáid RAM agus cuimhne mhalartaithe, comhdhéanamh na cuimhne, agus sonraí "
 "faoi mhodúil chuimhne"
 
-#: data/io.missioncenter.MissionCenter.metainfo.xml.in:77
 msgid "Activity, transfer rates and capacity for each storage device"
 msgstr "Gníomhaíocht, rátaí aistrithe agus acmhainn do gach gléas stórála"
 
-#: data/io.missioncenter.MissionCenter.metainfo.xml.in:82
 msgid "Ethernet throughput, with adapter, hardware address and IP details"
 msgstr "Tréchur Ethernet, le hoiriúnóir, seoladh crua-earraí agus sonraí IP"
 
-#: data/io.missioncenter.MissionCenter.metainfo.xml.in:86
 msgid "Wi-Fi throughput, with signal strength, frequency and IP details"
 msgstr "Tréchur Wi-Fi, mar aon le neart comhartha, minicíocht agus sonraí IP"
 
-#: data/io.missioncenter.MissionCenter.metainfo.xml.in:90
 msgid ""
 "GPU utilization, video encoding and decoding, memory usage and power draw"
 msgstr ""
 "Úsáid an GPU, ionchódú agus díchódú físe, úsáid cuimhne agus tomhaltas "
 "cumhachta"
 
-#: data/io.missioncenter.MissionCenter.metainfo.xml.in:94
 msgid "Fan speed and temperature history for every fan in the system"
 msgstr ""
 "Stair luas an lucht leanúna agus an teochta do gach lucht leanúna sa chóras"
 
-#: data/io.missioncenter.MissionCenter.metainfo.xml.in:98
 msgid "Resource usage broken down by running apps and processes"
 msgstr ""
 "Úsáid acmhainní miondealaithe de réir aipeanna agus próiseas atá ag rith"
 
-#: data/io.missioncenter.MissionCenter.metainfo.xml.in:103
 msgid ""
 "System services tab, showing the list of running services and associated "
 "actions"
@@ -208,31 +167,24 @@ msgstr ""
 "Cluaisín seirbhísí córais, a thaispeánann liosta de na seirbhísí atá ag rith "
 "agus na gníomhartha a bhaineann leo"
 
-#: data/io.missioncenter.MissionCenter.metainfo.xml.in:108
 msgid "The CPU page using the dark color scheme"
 msgstr "An leathanach LAP ag úsáid an scéim dathanna dorcha"
 
-#: data/io.missioncenter.MissionCenter.metainfo.xml.in:113
 msgid "The disk page using the dark color scheme"
 msgstr "An leathanach diosca ag úsáid an scéim dathanna dorcha"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:46
 msgid "Which page is shown on application startup"
 msgstr "Cén leathanach a thaispeántar ar thosú feidhmchlár"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:51
 msgid "Interface Style"
 msgstr "Stíl Chomhéadain"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:52
 msgid "If light or dark interface style should be used"
 msgstr "Más chóir stíl comhéadain éadrom nó dorcha a úsáid"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:58
 msgid "DEPRECATED! NO LONGER IN USE!"
 msgstr "DÍSCRÍOFA! NACH BHFUIL IN ÚSÁID A THUILLEADH!"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:64
 msgid ""
 "How fast should the data be refreshed and the UI updated (in increments of "
 "50ms)"
@@ -240,79 +192,64 @@ msgstr ""
 "Cé chomh tapa agus ba chóir na sonraí a athnuachan agus an Chomhéadan a "
 "nuashonrú (i gcreimeanna 50ms)"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:70
 msgid "How many points should be displayed on each chart?"
 msgstr "Cé mhéad pointe ba chóir a thaispeáint ar gach cairt?"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:75
 msgid "Whether or not to use bits or bytes (default) for memory"
 msgstr "Cibé acu giotán nó beart a úsáid (réamhshocrú) don chuimhne"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:80
 msgid "Whether or not to use base-10 or base-2 (default) for memory"
 msgstr "Cibé acu bonn-10 nó bonn-2 (réamhshocraithe) a úsáid don chuimhne"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:85
 msgid "Whether or not to use bits or bytes (default) for drive speed + size"
 msgstr ""
 "Cibé acu giotán nó beart (réamhshocraithe) le haghaidh luas + méid an "
 "tiomántáin"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:90
 msgid ""
 "Whether or not to use base-10 or base-2 (default) for drive speed + size"
 msgstr ""
 "Cibé acu bonn-10 nó bonn-2 (réamhshocraithe) a úsáid le haghaidh luas + méid "
 "an tiomántáin"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:95
 msgid "Whether or not to use bits (default) or Bytes for network speed"
 msgstr ""
 "Cibé acu giotán (réamhshocraithe) nó beartáin a úsáid le haghaidh luas líonra"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:100
 msgid "Whether or not to use base-10 (default) or base-2 for network speed"
 msgstr ""
 "Cibé acu bonn-10 (réamhshocraithe) nó bonn-2 a úsáid le haghaidh luas líonra"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:105
 msgid ""
 "Whether to set graph max to interface max (false) or the max observed (true)"
 msgstr ""
 "Cibé an gcuirfear graf max a shocrú go max comhéadan (bréagach) nó an t-"
 "uasmhéid a breathnaíodh (fíor)"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:110
 #: resources/ui/preferences/apps_services_page.blp:36
 msgid "Parent and child process stats are shown individually or merged upwards"
 msgstr ""
 "Taispeántar staitisticí próisis tuismitheora agus leanaí ina n-aonar nó "
 "déantar iad a chumasc aníos"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:115
 msgid "Column sorting is persisted across app restarts"
 msgstr "Leanann sórtáil colún ar aghaidh trasna atosaithe aipeanna"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:120
 msgid "Column order is persisted across app restarts"
 msgstr "Coinnítear ord na gcolún ar feadh atosaithe an aip"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:125
 msgid ""
 "Show CPU usage for Apps and Processes scaled to the number of available cores"
 msgstr ""
 "Taispeáin úsáid LAP le haghaidh Aipeanna agus Próisis scálaithe de réir líon "
 "na gcroí atá ar fáil"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:130
 msgid "Show a separator between each column in the Apps view"
 msgstr "Taispeáin deighilteoir idir gach colún san amharc Aipeanna"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:135
 msgid "Gray out values that equal zero in the Apps view"
 msgstr "Liath amach luachanna atá cothrom le náid san amharc Aipeanna"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:140
 msgid ""
 "Show apps, processes and services as a tree, nesting child processes under "
 "their parents"
@@ -320,145 +257,110 @@ msgstr ""
 "Taispeáin aipeanna, próisis agus seirbhísí i bhfoirm crainn, agus próisis "
 "fho-ordaithe á gcur faoina bpróisis thuismitheora"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:145
 msgid "The column name by which the Apps page view is sorted"
 msgstr "An id colún trína ndéantar amharc leathanaigh na hAipeanna a shórtáil"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:150
 msgid "The sorting direction of the Apps page view"
 msgstr "Treo sórtála radhairc leathanaigh na nAipeanna"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:155
 msgid "The order of columns in the Apps page view"
 msgstr "Ord na gcolún san amharc leathanaigh Aipeanna"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:160
 msgid "The column name by which the Services page view is sorted"
 msgstr ""
 "Ainm an cholúin a ndéantar an radharc leathanaigh Seirbhísí a shórtáil leis"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:165
 msgid "The sorting direction of the Services page view"
 msgstr "Treo sórtála radhairc leathanaigh na Seirbhísí"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:170
 msgid "The order of columns in the Services page view"
 msgstr "Ord na gcolún san amharc leathanaigh Seirbhísí"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:176
 msgid "Which graph is shown on the CPU performance page"
 msgstr "Cén graf a thaispeántar ar leathanach feidhmíochta an LAP"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:182
 msgid "Which graph is shown on the bottom graph of the CPU performance page"
 msgstr ""
 "Cén graf atá le feiceáil ar an ngraf bun ar leathanach feidhmíochta an LAP"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:187
 msgid "Show kernel times in the CPU graphs"
 msgstr "Taispeáin amanna eithne sna graif LAP"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:192
 msgid "Which page is shown on application startup, in the performance tab"
 msgstr ""
 "Cén leathanach a thaispeántar ar thosú feidhmchlár, sa chluaisín feidhmíochta"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:198
 msgid "Should performance graphs be smooth or jagged"
 msgstr "Ar cheart go mbeadh graif feidhmíochta réidh nó garbh"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:203
 msgid "Should graphs be animated"
 msgstr "Ar cheart graif a bheochan"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:208
 msgid "Show CPU information by default"
 msgstr "Taispeáin faisnéis LAP de réir réamhshocrú"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:213
 msgid "Show memory information by default"
 msgstr "Taispeáin faisnéis chuimhne trí réamhshoc"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:218
 #: resources/ui/preferences/performance_page.blp:70
 msgid "Show disk information by default"
 msgstr "Taispeáin faisnéis diosca trí réamhshocrú"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:223
 #: resources/ui/preferences/performance_page.blp:75
 msgid "Show network information by default"
 msgstr "Taispeáin faisnéis líonra trí réamhshocrú"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:228
 msgid "Show wired network devices by default"
 msgstr "Taispeáin gléasanna líonra sreangaithe de réir réamhshocraithe"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:233
 msgid "Show wireless network devices by default"
 msgstr "Taispeáin gléasanna líonra gan sreang de réir réamhshocraithe"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:238
 msgid "Show VPN network devices by default"
 msgstr "Taispeáin gléasanna líonra VPN de réir réamhshocraithe"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:243
 msgid "Show virtual network devices (Docker, Multipass, Bridge) by default"
 msgstr ""
 "Taispeáin gléasanna líonra fíorúla (Docker, Multipass, Bridge) de réir "
 "réamhshocraithe"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:248
 msgid "Show other network devices (Bluetooth, InfiniBand, WWAN) by default"
 msgstr ""
 "Taispeáin gléasanna líonra eile (Bluetooth, InfiniBand, WWAN) de réir "
 "réamhshocraithe"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:253
 #: resources/ui/preferences/performance_page.blp:103
 msgid "Show GPU information by default"
 msgstr "Taispeáin faisnéis GPU de réir réamhshocraithe"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:258
-#: data/io.missioncenter.MissionCenter.gschema.xml:263
 #: resources/ui/preferences/performance_page.blp:108
 msgid "Show fan information by default"
 msgstr "Taispeáin faisnéis Gaothráin de réir réamhshocraithe"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:268
 msgid "Show the mem composition widget"
 msgstr "Taispeáin an ghiuirléid comhdhéanamh meam"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:273
 msgid "Show the swap graph"
 msgstr "Taispeáin an graf babhtála"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:279
 msgid "Middle Graph's Content and visibility"
 msgstr "Ábhar agus infheictheacht an Ghraf Láir"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:285
 msgid "Bottom Graph's Content and visibility"
 msgstr "Ábhar agus infheictheacht an Ghraif Bhun"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:291
 msgid "The ordering of entries in the application sidebar"
 msgstr "Ordú iontrálacha i barra taobh na bhfeidhmchláir"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:297
 msgid "Graphs that should be hidden in the application sidebar"
 msgstr "Graif ba chóir a bheith i bhfolach i mbarra taobh na feidhmchláir"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:302
 msgid ""
 "Per-device visibility overrides (semicolon-separated name:show or name:hide "
 "entries)"
 msgstr ""
 "Sáruithe infheictheachta in aghaidh an ghléis (iontrálacha scartha le "
 "leathstad ainm:taispeáin nó ainm:folaigh)"
-
-#: data/io.missioncenter.MissionCenter.gschema.xml:307
-msgid "If it's your first time running Mission Center"
-msgstr "Más é seo do chéad uair ag rith Ionad Misin"
 
 #: resources/ui/apps_page/page.blp:87
 msgid "Collapse all apps and processes"
@@ -2072,10 +1974,6 @@ msgstr "Oscail _Vicí"
 msgid "Show _First Run Dialog"
 msgstr "Taispeáin _Dialóg an Chéad Rith"
 
-#: resources/ui/window.blp:262
-msgid "_About Mission Center"
-msgstr "_Maidir le MissionCenter"
-
 #: src/apps_page/mod.rs:294
 #, rust-format
 msgid "{} Running App"
@@ -2714,19 +2612,6 @@ msgstr "Aip"
 msgid "Copy logs to clipboard"
 msgstr "Cóipeáil logaí chuig gear"
 
-#: src/first_run_dialog.rs:139
-msgid ""
-"Mission Center is installed as a Snap package, which runs in a sandbox that "
-"can't change system settings. Per-process network usage is unavailable in "
-"the Snap package. The wiki describes how to enable CPU power draw and fan "
-"readings on the host."
-msgstr ""
-"Tá Ionad Misin suiteáilte mar phacáiste Snap, a ritheann i mbosca gainimh "
-"nach féidir socruithe córais a athrú. Níl sonraí maidir le húsáid líonra in "
-"aghaidh an phróisis ar fáil sa phacáiste Snap. Mínítear sa vicí conas "
-"tomhaltas cumhachta an LAP agus léamha an lucht leanúna a chumasú ar an "
-"óstchóras."
-
 #: src/first_run_dialog.rs:157
 #, rust-format
 msgid "The additional setup is unavailable: {}"
@@ -2751,10 +2636,6 @@ msgid ""
 msgstr ""
 "Atosaigh do ríomhaire chomh luath agus is féidir leat chun na hathruithe a "
 "chur ar ceal go hiomlán."
-
-#: src/first_run_dialog.rs:323
-msgid "Restart Mission Center to apply changes?"
-msgstr "Atosaigh an tIonad Misin chun na hathruithe a chur i bhfeidhm?"
 
 #: src/first_run_dialog.rs:325
 msgid "Success!"

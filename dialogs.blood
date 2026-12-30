@@ -65,7 +65,7 @@ priv fn prefChoices(page:u64) -> Vec<Choice> {
             Choice { key:"Other",title:"Other",text:"Bluetooth, InfiniBand, WWAN",initial:1 }
         ]
         _ => [
-            Choice { key:"log",title:"Record Resource Usage",text:"Keeps a history of what uses the processor, memory, drives, network and graphics while Mission Center is open. It stays on this computer.",group:"Recording" }
+            Choice { key:"log",title:"Record Resource Usage",text:"Keeps a history of what uses the processor, memory, drives, network and graphics while Blood Control is open. It stays on this computer.",group:"Recording" }
             Choice { key:"logEvery",title:"Record Every",names:["10 seconds","30 seconds","1 minute","5 minutes"],initial:1 }
             Choice { key:"logKeep",title:"Keep Records For",names:["1 day","7 days","30 days"],initial:1 }
         ]
@@ -229,11 +229,11 @@ priv fn aboutDialog(mut v:ui.View<Msg>,k:Look) needs { Catalog } {
     sheet(mut v,"about",translated("About"),400.0,520.0,false,false,k,|mut v| {
         v.col("a",ui.Box { align:.Center,gap:10.0 }) { mut v =>
             icon(mut v,"logo","logo",96.0,k)
-            say(mut v,"name","Mission Center",24.0,3,k.text)
+            say(mut v,"name","Blood Control",24.0,3,k.text)
             say(mut v,"by","Based on Mission Center by the Mission Center Developers",12.0,0,k.dim)
             say(mut v,"version",version(),13.0,2,k.accent)
-            v.text_box("text","Monitor system resources, processes and services. An independent port written in Blood.",.Fixed(340.0),.Hug,v.style(ui.Style { font:type(13.0,0),color:.Some(k.text),text_align:.Some(.Center) }))
-            push(mut v,"site","external","missioncenter.io",false,.Raised,k,true,.Do("website"))
+            v.text_box("text","Monitor system resources, processes and services. An independent rewrite in Blood, not affiliated with the original project.",.Fixed(340.0),.Hug,v.style(ui.Style { font:type(13.0,0),color:.Some(k.text),text_align:.Some(.Center) }))
+            push(mut v,"site","external","GitHub",false,.Raised,k,true,.Do("website"))
             v.text_box("license","GNU General Public License, version 3 or later. This program comes with absolutely no warranty.",.Fixed(340.0),.Hug,v.style(ui.Style { font:type(11.0,0),color:.Some(k.dim),text_align:.Some(.Center) }))
         }
     },|mut _v| {})
@@ -466,7 +466,6 @@ priv fn setupDialog(d:Desk,mut v:ui.View<Msg>,k:Look) needs { Catalog } {
         }
     },|mut v| {
         v.row("bar",ui.Box { gap:8.0,align:.Center }) { mut v =>
-            push(mut v,"wiki","external",translated("Open Wiki"),false,.Raised,k,true,.Do("wiki"))
             v.space()
             // A password prompt can stay open for minutes. Dots that take turns
             // need three frames a second, a spinner all that the display has.
@@ -572,7 +571,7 @@ priv fn usageDialog(d:Desk,mut v:ui.View<Msg>,k:Look) needs { Catalog,Calendar }
                     }
                 })
             }
-            prose(mut v,"state",if !on { "Recording is off. Turn it on in Preferences, Usage Log." } else if !d.recording { "Another window may already be recording. This one only shows the log." } else { "Recording every ${usageEvery(d)} seconds while Mission Center is open." },12.0,k.dim)
+            prose(mut v,"state",if !on { "Recording is off. Turn it on in Preferences, Usage Log." } else if !d.recording { "Another window may already be recording. This one only shows the log." } else { "Recording every ${usageEvery(d)} seconds while Blood Control is open." },12.0,k.dim)
         }
     },|mut v| {
         v.row("bar",ui.Box { gap:8.0,align:.Center }) { mut v =>

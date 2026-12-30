@@ -12,5 +12,5 @@ flags=$(pkg-config --cflags gbm libudev libdrm)
 clang -x c -std=gnu11 -fsyntax-only -Iinclude "$vendor/layout.h"
 # Match Magpie's Linux extraction build. No terminal UI or Rust components.
 xargs -P 4 -n 1 clang -O2 -fPIC -DUSING_LIBUDEV -D_GNU_SOURCE -Isrc -Iinclude $flags -Wno-pointer-sign -Wno-return-type -c < "$vendor/sources"
-ar rcs libmc-nvtop.a ./*.o
-install -Dm644 libmc-nvtop.a "$root/build/lib/libmc-nvtop.a"
+ar rcs libbc-nvtop.a ./*.o
+install -Dm644 libbc-nvtop.a "$root/build/lib/libbc-nvtop.a"

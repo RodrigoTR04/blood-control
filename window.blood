@@ -296,7 +296,6 @@ priv fn mainMenu(d:Desk) -> Vec<Item> needs { Catalog } {
         Item { title:translated("System Information"),keys:"Ctrl+A",act:"system" }
         Item { title:translated("Keyboard Shortcuts"),keys:"Ctrl+?",act:"keys" }
         Item {}
-        Item { title:translated("Wiki"),act:"wiki" }
         Item { title:translated("Additional Setup"),act:"setup" }
         Item {}
         Item { title:translated("About"),act:"about" }
@@ -710,8 +709,7 @@ priv fn perform(mut d:Desk,text:str,mut cmds:ui.Cmds<Msg>) needs { Catalog,Calen
             d.setup.states = setupStates(d.s)
             d.sheet = .Setup
         }
-        "wiki" => d.chores.push(.Open("https://gitlab.com/mission-center-devs/mission-center/-/wikis/home"))
-        "website" => d.chores.push(.Open("https://missioncenter.io/"))
+        "website" => d.chores.push(.Open("https://github.com/RodrigoTR04/blood-control"))
         "system" => if d.system == "" { notify(mut d,"Loading") } else {
             let all = d.system.clone()
             let hardware = ""
@@ -892,7 +890,7 @@ priv fn startSetup(mut d:Desk,revert:bool) needs { Catalog } {
     d.setup.running = true
     d.setup.reverting = revert
     d.setup.tone = "start"
-    d.setup.notice = translated("Waiting for your password and running the script. You can keep using Mission Center meanwhile.")
+    d.setup.notice = translated("Waiting for your password and running the script. You can keep using Blood Control meanwhile.")
 }
 
 priv fn react(mut d:Desk,m:Msg,mut cmds:ui.Cmds<Msg>) needs { Catalog,Calendar,std.sys.Clock,std.sys.Fs,std.sys.Env } {
@@ -1139,7 +1137,7 @@ priv fn desktop(move s:Sample,nv:u64,base:str) needs { ui.WindowHost,Catalog,Cal
         while r.next(mut d,|d,mut sh| {
             // The first title becomes the name of the application, which ties
             // the window to its icon.
-            sh.window(ui.app.MAIN,if d.opened { "Mission Center" } else { "io.missioncenter.Blood" },std.num.clamp(savedNumber(saved,"width",1120),400,8192).to_f32(),std.num.clamp(savedNumber(saved,"height",760),400,8192).to_f32())
+            sh.window(ui.app.MAIN,if d.opened { "Blood Control" } else { "io.github.rodrigotr04.bloodcontrol" },std.num.clamp(savedNumber(saved,"width",1120),400,8192).to_f32(),std.num.clamp(savedNumber(saved,"height",760),400,8192).to_f32())
             sh.on_change(|n| Msg.Sized(n.w,n.h,n.focused))
             if d.s.options.sliding && d.page == 0 && !d.paused { sh.every("slide",std.time.millis(16),.Slide) }
         },|_id,d,mut v| draw(d,mut v),|mut d,move m,mut c| react(mut d,m,mut c)) {

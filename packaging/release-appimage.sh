@@ -112,8 +112,8 @@ fi
 step "Packaging"
 make --no-print-directory install PREFIX=/usr DESTDIR="$work/AppDir" >/dev/null
 install -m755 packaging/AppRun "$work/AppDir/AppRun"
-cp blood-control.desktop "$work/AppDir/io.missioncenter.Blood.desktop"
-cp icons/hicolor/scalable/apps/io.missioncenter.Blood.svg "$work/AppDir/"
+cp blood-control.desktop "$work/AppDir/io.github.rodrigotr04.bloodcontrol.desktop"
+cp icons/hicolor/scalable/apps/io.github.rodrigotr04.bloodcontrol.svg "$work/AppDir/"
 # The tools are AppImages themselves. Unpacking them works without FUSE.
 APPIMAGE_EXTRACT_AND_RUN=1 ARCH=$arch VERSION=$version "$APPIMAGETOOL" --no-appstream \
 	--runtime-file "$APPIMAGE_RUNTIME" "$work/AppDir" "$work/$name" >"$work/log" 2>&1 || { cat "$work/log" >&2; die "appimagetool failed"; }

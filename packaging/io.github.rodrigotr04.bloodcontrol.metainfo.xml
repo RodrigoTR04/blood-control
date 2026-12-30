@@ -1,17 +1,17 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <component type="desktop-application">
-  <id>io.missioncenter.Blood</id>
+  <id>io.github.rodrigotr04.bloodcontrol</id>
   <metadata_license>CC0-1.0</metadata_license>
   <project_license>GPL-3.0-or-later</project_license>
-  <name>Mission Center (Blood)</name>
-  <url type="homepage">https://missioncenter.io/</url>
-  <developer id="io.missioncenter.blood"><name>Blood port contributors</name></developer>
+  <name>Blood Control</name>
+  <url type="homepage">https://github.com/RodrigoTR04/blood-control</url>
+  <developer id="io.github.rodrigotr04"><name>Blood Control contributors</name></developer>
   <summary>View Linux hardware activity and manage processes and services</summary>
   <description>
-    <p>This independent Blood port of Mission Center tracks system resources and shows live CPU, memory, drive, network, GPU, fan and battery charts.</p>
+    <p>Blood Control, an independent rewrite of Mission Center in Blood, tracks system resources and shows live CPU, memory, drive, network, GPU, fan and battery charts.</p>
     <p>Inspect application groups and process trees, search system and user services, and open a compact summary for continuous monitoring.</p>
   </description>
-  <launchable type="desktop-id">io.missioncenter.blood.desktop</launchable>
+  <launchable type="desktop-id">io.github.rodrigotr04.bloodcontrol.desktop</launchable>
   <categories><category>System</category><category>Monitor</category></categories>
   <content_rating type="oars-1.1"/>
 </component>

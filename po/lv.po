@@ -5,13 +5,12 @@
 #
 msgid ""
 msgstr ""
-"Project-Id-Version: missioncenter\n"
+"Project-Id-Version: blood-control\n"
 "Report-Msgid-Bugs-To: \n"
 "POT-Creation-Date: 2026-11-25 11:51+0200\n"
 "PO-Revision-Date: 2026-12-14 08:33+0000\n"
 "Last-Translator: Rihards Priedītis <rprieditis@gmail.com>\n"
-"Language-Team: Latvian <https://hosted.weblate.org/projects/mission-center/"
-"mission-center/lv/>\n"
+"Language-Team: Latvian\n"
 "Language: lv\n"
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
@@ -20,12 +19,6 @@ msgstr ""
 "19) ? 0 : ((n % 10 == 1 && n % 100 != 11) ? 1 : 2);\n"
 "X-Generator: Weblate 2027.1.0.dev0\n"
 
-#: data/io.missioncenter.MissionCenter.desktop.in:2
-#: data/io.missioncenter.MissionCenter.metainfo.xml.in:4
-msgid "Mission Center"
-msgstr "Mission Center"
-
-#: data/io.missioncenter.MissionCenter.desktop.in:9
 msgid ""
 "Task manager;Resource monitor;System monitor;Processor;Processes;Performance "
 "monitor;CPU;GPU;Disc;Disk;Memory;Network;Utilisation;Utilization;Service;Services;Service "
@@ -37,15 +30,9 @@ msgstr ""
 "pārvaldnieks;Pakalpojumu saraksts;Sistēmas pakalpojumi;Lietotāja "
 "pakalpojumi;systemd;systemctl"
 
-#: data/io.missioncenter.MissionCenter.metainfo.xml.in:6
-msgid "Mission Center Developers"
-msgstr "Mission Center izstrādātāji"
-
-#: data/io.missioncenter.MissionCenter.metainfo.xml.in:17
 msgid "Monitor system resource usage"
 msgstr "Sistēmas resursu lietojuma pārraudzība"
 
-#: data/io.missioncenter.MissionCenter.metainfo.xml.in:19
 msgid ""
 "Monitor your CPU, Memory, Disk, Network and GPU usage, accompanied by a per "
 "app and process breakdown of these statistics"
@@ -53,15 +40,12 @@ msgstr ""
 "Pārraugiet CPU, atmiņas, diska, tīkla un GPU lietojumu, kā arī šo statistiku "
 "sadalījumu pa lietotnēm un procesiem"
 
-#: data/io.missioncenter.MissionCenter.metainfo.xml.in:20
 msgid "Features:"
 msgstr "Iespējas:"
 
-#: data/io.missioncenter.MissionCenter.metainfo.xml.in:22
 msgid "Monitor overall or per-thread CPU usage"
 msgstr "Pārraugiet kopējo vai katra pavediena CPU lietojumu"
 
-#: data/io.missioncenter.MissionCenter.metainfo.xml.in:23
 msgid ""
 "See system process, thread, and handle count, uptime, clock speed (base and "
 "current), cache sizes"
@@ -69,23 +53,18 @@ msgstr ""
 "Skatiet sistēmas procesu, pavedienu un deskriptoru skaitu, darbības laiku, "
 "takts frekvenci (bāzes un pašreizējo), kešatmiņu izmērus"
 
-#: data/io.missioncenter.MissionCenter.metainfo.xml.in:24
 msgid "Monitor RAM and Swap usage"
 msgstr "Pārraugiet RAM un maiņatmiņas lietojumu"
 
-#: data/io.missioncenter.MissionCenter.metainfo.xml.in:25
 msgid "See a breakdown of how the memory is being used by the system"
 msgstr "Skatiet, kā sistēma izmanto atmiņu"
 
-#: data/io.missioncenter.MissionCenter.metainfo.xml.in:26
 msgid "Monitor Disk utilization and transfer rates"
 msgstr "Pārraugiet diska noslodzi un pārsūtīšanas ātrumu"
 
-#: data/io.missioncenter.MissionCenter.metainfo.xml.in:27
 msgid "Monitor network utilization and transfer speeds"
 msgstr "Pārraugiet tīkla noslodzi un pārsūtīšanas ātrumu"
 
-#: data/io.missioncenter.MissionCenter.metainfo.xml.in:28
 msgid ""
 "See network interface information such as network card name, connection type "
 "(Wi-Fi or Ethernet), wireless speeds and frequency, hardware address, IP "
@@ -95,7 +74,6 @@ msgstr ""
 "savienojuma veidu (Wi-Fi vai Ethernet), bezvadu ātrumu un frekvenci, "
 "aparatūras adresi, IP adresi"
 
-#: data/io.missioncenter.MissionCenter.metainfo.xml.in:31
 msgid ""
 "Monitor overall GPU usage, video encoder and decoder usage, memory usage and "
 "power consumption, powered by the popular NVTOP project"
@@ -104,27 +82,21 @@ msgstr ""
 "atmiņas lietojumu un enerģijas patēriņu — to nodrošina populārais projekts "
 "NVTOP"
 
-#: data/io.missioncenter.MissionCenter.metainfo.xml.in:34
 msgid "Monitor system fans"
 msgstr "Pārraugiet sistēmas ventilatorus"
 
-#: data/io.missioncenter.MissionCenter.metainfo.xml.in:35
 msgid "Monitor battery charge and see detailed battery information"
 msgstr "Pārraugiet baterijas uzlādi un skatiet sīkāku informāciju par bateriju"
 
-#: data/io.missioncenter.MissionCenter.metainfo.xml.in:36
 msgid "See a breakdown of resource usage by app and process"
 msgstr "Skatiet resursu lietojuma sadalījumu pa lietotnēm un procesiem"
 
-#: data/io.missioncenter.MissionCenter.metainfo.xml.in:37
 msgid "View and control system services using systemd or OpenRC"
 msgstr "Skatiet un pārvaldiet sistēmas pakalpojumus ar systemd vai OpenRC"
 
-#: data/io.missioncenter.MissionCenter.metainfo.xml.in:38
 msgid "Supports a minified summary view for simple monitoring"
 msgstr "Atbalsta samazinātu kopsavilkuma skatu vienkāršai pārraudzībai"
 
-#: data/io.missioncenter.MissionCenter.metainfo.xml.in:39
 msgid ""
 "Use hardware accelerated rendering for all the graphs in an effort to reduce "
 "CPU and overall resource usage"
@@ -132,11 +104,9 @@ msgstr ""
 "Visi grafiki tiek zīmēti ar aparatūras paātrinājumu, lai samazinātu CPU un "
 "kopējo resursu lietojumu"
 
-#: data/io.missioncenter.MissionCenter.metainfo.xml.in:43
 msgid "Limitations (there is ongoing work to overcome all of these):"
 msgstr "Ierobežojumi (notiek darbs, lai tos visus novērstu):"
 
-#: data/io.missioncenter.MissionCenter.metainfo.xml.in:45
 msgid ""
 "Per-process network monitoring requires manual setup, see the project wiki "
 "for more information"
@@ -144,54 +114,43 @@ msgstr ""
 "Tīkla pārraudzībai pa procesiem vajadzīga manuāla iestatīšana — sīkāka "
 "informācija projekta wiki"
 
-#: data/io.missioncenter.MissionCenter.metainfo.xml.in:46
 msgid "Intel GPU monitoring is only supported for Broadwell and later GPUs"
 msgstr "Intel GPU pārraudzība atbalstīta tikai Broadwell un jaunākiem GPU"
 
-#: data/io.missioncenter.MissionCenter.metainfo.xml.in:48
 msgid "Comments, suggestions, bug reports and contributions welcome"
 msgstr "Komentāri, ieteikumi, kļūdu ziņojumi un ieguldījumi ir gaidīti"
 
-#: data/io.missioncenter.MissionCenter.metainfo.xml.in:69
 msgid "Per-thread CPU utilization and detailed processor information"
 msgstr "CPU noslodze pa pavedieniem un sīkāka informācija par procesoru"
 
-#: data/io.missioncenter.MissionCenter.metainfo.xml.in:73
 msgid "RAM and swap usage, memory composition and memory module details"
 msgstr ""
 "RAM un maiņatmiņas lietojums, atmiņas sastāvs un sīkāka informācija par "
 "atmiņas moduļiem"
 
-#: data/io.missioncenter.MissionCenter.metainfo.xml.in:77
 msgid "Activity, transfer rates and capacity for each storage device"
 msgstr ""
 "Aktivitāte, pārsūtīšanas ātrums un ietilpība katrai datu glabāšanas ierīcei"
 
-#: data/io.missioncenter.MissionCenter.metainfo.xml.in:82
 msgid "Ethernet throughput, with adapter, hardware address and IP details"
 msgstr ""
 "Ethernet caurlaidspēja ar adaptera, aparatūras adreses un IP informāciju"
 
-#: data/io.missioncenter.MissionCenter.metainfo.xml.in:86
 msgid "Wi-Fi throughput, with signal strength, frequency and IP details"
 msgstr "Wi-Fi caurlaidspēja ar signāla stiprumu, frekvenci un IP informāciju"
 
-#: data/io.missioncenter.MissionCenter.metainfo.xml.in:90
 msgid ""
 "GPU utilization, video encoding and decoding, memory usage and power draw"
 msgstr ""
 "GPU noslodze, video kodēšana un dekodēšana, atmiņas lietojums un enerģijas "
 "patēriņš"
 
-#: data/io.missioncenter.MissionCenter.metainfo.xml.in:94
 msgid "Fan speed and temperature history for every fan in the system"
 msgstr "Katra sistēmas ventilatora apgriezienu un temperatūras vēsture"
 
-#: data/io.missioncenter.MissionCenter.metainfo.xml.in:98
 msgid "Resource usage broken down by running apps and processes"
 msgstr "Resursu lietojums, sadalīts pa darbojošām lietotnēm un procesiem"
 
-#: data/io.missioncenter.MissionCenter.metainfo.xml.in:103
 msgid ""
 "System services tab, showing the list of running services and associated "
 "actions"
@@ -199,102 +158,80 @@ msgstr ""
 "Sistēmas pakalpojumu cilne ar darbojošos pakalpojumu sarakstu un saistītajām "
 "darbībām"
 
-#: data/io.missioncenter.MissionCenter.metainfo.xml.in:108
 msgid "The CPU page using the dark color scheme"
 msgstr "CPU lapa tumšajā krāsu shēmā"
 
-#: data/io.missioncenter.MissionCenter.metainfo.xml.in:113
 msgid "The disk page using the dark color scheme"
 msgstr "Diska lapa tumšajā krāsu shēmā"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:46
 msgid "Which page is shown on application startup"
 msgstr "Kura lapa tiek rādīta, palaižot lietotni"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:51
 msgid "Interface Style"
 msgstr "Saskarnes stils"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:52
 msgid "If light or dark interface style should be used"
 msgstr "Vai lietot gaišo vai tumšo saskarnes stilu"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:58
 msgid "DEPRECATED! NO LONGER IN USE!"
 msgstr "NOVECOJIS! VAIRS NETIEK LIETOTS!"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:64
 msgid ""
 "How fast should the data be refreshed and the UI updated (in increments of "
 "50ms)"
 msgstr "Cik bieži atsvaidzināt datus un atjaunināt saskarni (ar 50 ms soli)"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:70
 msgid "How many points should be displayed on each chart?"
 msgstr "Cik punktu rādīt katrā diagrammā?"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:75
 msgid "Whether or not to use bits or bytes (default) for memory"
 msgstr "Vai atmiņai lietot bitus vai baitus (noklusējums)"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:80
 msgid "Whether or not to use base-10 or base-2 (default) for memory"
 msgstr "Vai atmiņai lietot bāzi 10 vai bāzi 2 (noklusējums)"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:85
 msgid "Whether or not to use bits or bytes (default) for drive speed + size"
 msgstr "Vai diska ātrumam un izmēram lietot bitus vai baitus (noklusējums)"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:90
 msgid ""
 "Whether or not to use base-10 or base-2 (default) for drive speed + size"
 msgstr "Vai diska ātrumam un izmēram lietot bāzi 10 vai bāzi 2 (noklusējums)"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:95
 msgid "Whether or not to use bits (default) or Bytes for network speed"
 msgstr "Vai tīkla ātrumam lietot bitus (noklusējums) vai baitus"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:100
 msgid "Whether or not to use base-10 (default) or base-2 for network speed"
 msgstr "Vai tīkla ātrumam lietot bāzi 10 (noklusējums) vai bāzi 2"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:105
 msgid ""
 "Whether to set graph max to interface max (false) or the max observed (true)"
 msgstr ""
 "Vai grafika maksimumu iestatīt pēc saskarnes maksimuma (false) vai pēc "
 "novērotā maksimuma (true)"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:110
 #: resources/ui/preferences/apps_services_page.blp:36
 msgid "Parent and child process stats are shown individually or merged upwards"
 msgstr ""
 "Vecākprocesu un bērnprocesu statistika tiek rādīta atsevišķi vai apvienota "
 "augšupējā līmenī"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:115
 msgid "Column sorting is persisted across app restarts"
 msgstr "Kolonnu kārtojums tiek saglabāts starp lietotnes palaišanām"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:120
 msgid "Column order is persisted across app restarts"
 msgstr "Kolonnu secība tiek saglabāta starp lietotnes palaišanām"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:125
 msgid ""
 "Show CPU usage for Apps and Processes scaled to the number of available cores"
 msgstr ""
 "Rādīt lietotņu un procesu CPU lietojumu, mērogotu pēc pieejamo kodolu skaita"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:130
 msgid "Show a separator between each column in the Apps view"
 msgstr "Rādīt atdalītāju starp kolonnām skatā „Lietotnes”"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:135
 msgid "Gray out values that equal zero in the Apps view"
 msgstr "Skatā „Lietotnes” rādīt pelēkas vērtības, kas vienādas ar nulli"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:140
 msgid ""
 "Show apps, processes and services as a tree, nesting child processes under "
 "their parents"
@@ -302,139 +239,104 @@ msgstr ""
 "Rādīt lietotnes, procesus un pakalpojumus kokā, bērnprocesus ievietojot zem "
 "vecākprocesiem"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:145
 msgid "The column name by which the Apps page view is sorted"
 msgstr "Kolonnas nosaukums, pēc kuras kārtots lapas „Lietotnes” skats"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:150
 msgid "The sorting direction of the Apps page view"
 msgstr "Lapas „Lietotnes” skata kārtošanas virziens"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:155
 msgid "The order of columns in the Apps page view"
 msgstr "Kolonnu secība lapas „Lietotnes” skatā"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:160
 msgid "The column name by which the Services page view is sorted"
 msgstr "Kolonnas nosaukums, pēc kuras kārtots lapas „Pakalpojumi” skats"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:165
 msgid "The sorting direction of the Services page view"
 msgstr "Lapas „Pakalpojumi” skata kārtošanas virziens"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:170
 msgid "The order of columns in the Services page view"
 msgstr "Kolonnu secība lapas „Pakalpojumi” skatā"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:176
 msgid "Which graph is shown on the CPU performance page"
 msgstr "Kurš grafiks tiek rādīts CPU veiktspējas lapā"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:182
 msgid "Which graph is shown on the bottom graph of the CPU performance page"
 msgstr "Kurš grafiks tiek rādīts CPU veiktspējas lapas apakšējā grafikā"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:187
 msgid "Show kernel times in the CPU graphs"
 msgstr "Rādīt kodola laiku CPU grafikos"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:192
 msgid "Which page is shown on application startup, in the performance tab"
 msgstr "Kura lapa tiek rādīta cilnē „Veiktspēja”, palaižot lietotni"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:198
 msgid "Should performance graphs be smooth or jagged"
 msgstr "Vai veiktspējas grafiki ir gludi vai robaini"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:203
 msgid "Should graphs be animated"
 msgstr "Vai grafiki ir animēti"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:208
 msgid "Show CPU information by default"
 msgstr "Pēc noklusējuma rādīt CPU informāciju"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:213
 msgid "Show memory information by default"
 msgstr "Pēc noklusējuma rādīt atmiņas informāciju"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:218
 #: resources/ui/preferences/performance_page.blp:70
 msgid "Show disk information by default"
 msgstr "Pēc noklusējuma rādīt diska informāciju"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:223
 #: resources/ui/preferences/performance_page.blp:75
 msgid "Show network information by default"
 msgstr "Pēc noklusējuma rādīt tīkla informāciju"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:228
 msgid "Show wired network devices by default"
 msgstr "Pēc noklusējuma rādīt vadu tīkla ierīces"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:233
 msgid "Show wireless network devices by default"
 msgstr "Pēc noklusējuma rādīt bezvadu tīkla ierīces"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:238
 msgid "Show VPN network devices by default"
 msgstr "Pēc noklusējuma rādīt VPN tīkla ierīces"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:243
 msgid "Show virtual network devices (Docker, Multipass, Bridge) by default"
 msgstr ""
 "Pēc noklusējuma rādīt virtuālās tīkla ierīces (Docker, Multipass, tilts)"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:248
 msgid "Show other network devices (Bluetooth, InfiniBand, WWAN) by default"
 msgstr "Pēc noklusējuma rādīt citas tīkla ierīces (Bluetooth, InfiniBand, WWAN)"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:253
 #: resources/ui/preferences/performance_page.blp:103
 msgid "Show GPU information by default"
 msgstr "Pēc noklusējuma rādīt GPU informāciju"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:258
-#: data/io.missioncenter.MissionCenter.gschema.xml:263
 #: resources/ui/preferences/performance_page.blp:108
 msgid "Show fan information by default"
 msgstr "Pēc noklusējuma rādīt ventilatoru informāciju"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:268
 msgid "Show the mem composition widget"
 msgstr "Rādīt atmiņas sastāva logrīku"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:273
 msgid "Show the swap graph"
 msgstr "Rādīt maiņatmiņas grafiku"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:279
 msgid "Middle Graph's Content and visibility"
 msgstr "Vidējā grafika saturs un redzamība"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:285
 msgid "Bottom Graph's Content and visibility"
 msgstr "Apakšējā grafika saturs un redzamība"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:291
 msgid "The ordering of entries in the application sidebar"
 msgstr "Ierakstu secība lietotnes sānjoslā"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:297
 msgid "Graphs that should be hidden in the application sidebar"
 msgstr "Grafiki, kas lietotnes sānjoslā jāslēpj"
 
-#: data/io.missioncenter.MissionCenter.gschema.xml:302
 msgid ""
 "Per-device visibility overrides (semicolon-separated name:show or name:hide "
 "entries)"
 msgstr ""
 "Redzamības iestatījumi katrai ierīcei (ar semikolu atdalīti ieraksti "
 "nosaukums:show vai nosaukums:hide)"
-
-#: data/io.missioncenter.MissionCenter.gschema.xml:307
-msgid "If it's your first time running Mission Center"
-msgstr "Vai Mission Center tiek palaists pirmo reizi"
 
 #: resources/ui/apps_page/page.blp:87
 msgid "Collapse all apps and processes"
@@ -2046,10 +1948,6 @@ msgstr "Atvērt _wiki"
 msgid "Show _First Run Dialog"
 msgstr "Rādīt _pirmās palaišanas dialoglodziņu"
 
-#: resources/ui/window.blp:262
-msgid "_About Mission Center"
-msgstr "P_ar Mission Center"
-
 #: src/apps_page/mod.rs:294
 #, rust-format
 msgid "{} Running App"
@@ -2675,18 +2573,6 @@ msgstr "Lietotne"
 msgid "Copy logs to clipboard"
 msgstr "Kopēt žurnālus starpliktuvē"
 
-#: src/first_run_dialog.rs:139
-msgid ""
-"Mission Center is installed as a Snap package, which runs in a sandbox that "
-"can't change system settings. Per-process network usage is unavailable in "
-"the Snap package. The wiki describes how to enable CPU power draw and fan "
-"readings on the host."
-msgstr ""
-"Mission Center ir instalēts kā Snap pakotne, kas darbojas smilškastē, kura "
-"nevar mainīt sistēmas iestatījumus. Tīkla lietojums pa procesiem Snap "
-"pakotnē nav pieejams. Wiki ir aprakstīts, kā resursdatorā iespējot CPU "
-"enerģijas patēriņa un ventilatoru rādījumus."
-
 #: src/first_run_dialog.rs:157
 #, rust-format
 msgid "The additional setup is unavailable: {}"
@@ -2710,10 +2596,6 @@ msgid ""
 "changes."
 msgstr ""
 "Lai pilnībā atsauktu izmaiņas, pēc iespējas drīzāk pārstartējiet datoru."
-
-#: src/first_run_dialog.rs:323
-msgid "Restart Mission Center to apply changes?"
-msgstr "Pārstartēt Mission Center, lai lietotu izmaiņas?"
 
 #: src/first_run_dialog.rs:325
 msgid "Success!"

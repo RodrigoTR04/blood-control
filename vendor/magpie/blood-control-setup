@@ -1,6 +1,6 @@
 #!/bin/sh
 
-# missioncenter-magpie-setup-linux
+# blood-control-setup
 #
 # Copyright 2026 Mission Center Developers
 #
@@ -19,10 +19,11 @@
 #
 # SPDX-License-Identifier: GPL-3.0-or-later
 #
-# Changed for Mission Center in Blood: also loads the CPU temperature driver.
+# Based on the setup script of Mission Center. Changed for Blood Control: renamed,
+# and also loads the CPU temperature driver.
 
-# Mission Center additional setup script.
-# ---------------------------------------
+# Blood Control additional setup script.
+# --------------------------------------
 # Exit status:
 #  - 0 on success
 #  - 3 steps were skipped because of a missing tool

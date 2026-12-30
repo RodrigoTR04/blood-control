@@ -514,7 +514,7 @@ priv fn lister(jobs:std.sync.Channel<UnitRequest>,done:std.sync.Channel<UnitSamp
     }
 }
 
-priv fn setupName() -> str { "missioncenter-magpie-setup-linux" }
+priv fn setupName() -> str { "blood-control-setup" }
 
 // A copy that only root can change is run by its path. From anywhere else the
 // text itself is handed over: nobody can swap it while the password prompt is
