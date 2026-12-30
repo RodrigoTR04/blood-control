@@ -8,6 +8,11 @@ priv shareable extern service Streams {
     fn spawn(v:u64,flags:i32,error:u64) -> u64 = "g_subprocess_newv"
     fn output(child:u64) -> u64 = "g_subprocess_get_stdout_pipe"
     fn receive(stream:u64,mut buf:[u8],cancel:u64,error:u64) -> i64 = "g_pollable_input_stream_read_nonblocking"
+    fn errors(child:u64) -> u64 = "g_subprocess_get_stderr_pipe"
+    // Empty once the process is gone.
+    fn identifier(child:u64) -> u64 = "g_subprocess_get_identifier"
+    fn exited(child:u64) -> i32 = "g_subprocess_get_if_exited"
+    fn exitStatus(child:u64) -> i32 = "g_subprocess_get_exit_status"
     fn stop(child:u64) = "g_subprocess_force_exit"
     fn release(obj:u64) = "g_object_unref"
     fn link(path:std.ffi.CStr,mut buf:[u8]) -> i64 = "readlink"
@@ -42,7 +47,8 @@ priv fn traceTraffic(mut rates:Map<u64,u64>,line:str) {
     if pid > 0 { rates.insert(pid,(rates.lookup(pid) ?? 0)+kib(w[1])+kib(w[2])) }
 }
 
-priv fn traffic(mut s:Sample,proc:u64) needs { Streams } {
+priv fn traffic(mut s:Sample) needs { Streams } {
+    let proc = s.nethogs
     if proc == 0 { return }
     let buf = std.bytes.of_str(std.text.repeat(" ",16384))
     for _ in 0..32 {

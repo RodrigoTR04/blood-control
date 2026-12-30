@@ -1,100 +1,308 @@
 namespace control
 
+// Some readings need permissions or drivers that only an administrator can
+// grant. A script does that, started through polkit so that the desktop asks
+// for the password. It runs beside the main loop, which keeps updating.
 priv struct Introduction {
     win:u64
     helper:str
-    preview:str
-    viewScript:u64
+    script:str
+    source:str
     run:u64
+    close:u64
+    spinner:u64
+    notice:u64
+    more:u64
     revert:u64
+    viewScript:u64
+    copyCommand:u64
+    copyRevert:u64
     wiki:u64
+    states:Vec<u64>
+    known:str = ""
+    tone:str = ""
+    proc:u64 = 0
     reverting:bool = false
+    errors:str = ""
+}
+
+priv fn setupName() -> str { "missioncenter-magpie-setup-linux" }
+
+// A copy that only root can change is run by its path. From anywhere else the
+// text itself is handed over: nobody can swap it while the password prompt is
+// open, and root need not be able to read the file, as with AppImages.
+priv fn setupArguments(helper:str,script:str,revert:bool) -> Vec<str> {
+    let args:Vec<str> = ["pkexec","--disable-internal-agent"]
+    if helper != "" { args.push(helper.clone()) } else { for a in ["/bin/sh","-c",script.clone(),setupName()] { args.push(a.clone()) } }
+    if revert { args.push("--revert") }
+    args
+}
+
+priv fn shellQuoted(path:str) -> str { "'${path.replace("'","'\\''")}'" }
+
+// The same for a terminal.
+priv fn setupCommand(helper:str,source:str,revert:bool) -> str {
+    let command = if helper != "" { "sudo ${shellQuoted(helper)}" } else { "sudo sh -c \"$$(cat ${shellQuoted(source)})\" setup" }
+    if revert { command.push(" --revert") }
+    command
+}
+
+@derive(Copy)
+priv enum SetupResult { Done, Partly, Dismissed, Refused, Failed }
+
+// pkexec answers 126 when the prompt is dismissed and 127 when it could not
+// authorize or start the script. The script answers 3 when it skipped a step.
+priv fn setupResult(code:i32) -> SetupResult {
+    match code { 0 => .Done, 3 => .Partly, 126 => .Dismissed, 127 => .Refused, _ => .Failed }
 }
 
 priv fn introduction() -> Introduction needs { Gtk,Streams,std.sys.Fs,std.mem.Arena } {
-    let content = Gtk.box_new(1,18)
-    let head = Gtk.status()
-    Gtk.style(head,c"compact")
-    Gtk.statusIcon(head,c"io.missioncenter.Blood")
-    Gtk.statusTitle(head,translated("Enabling Additional Values"))
-    Gtk.statusText(head,translated("CPU power draw, per-process network usage and fans may require additional setup"))
-    Gtk.add(content,head)
     let helper = ""
     for root in ["/usr/libexec","/usr/local/libexec"] {
-        let path = "$root/blood-control/missioncenter-magpie-setup-linux"
+        let path = "$root/blood-control/${setupName()}"
         if std.sys.Fs.exists(path) ?? false { helper = path.clone() }
     }
-    let preview = helper.clone()
-    if preview == "" {
+    let source = helper.clone()
+    if source == "" {
         let dir = assets()
-        preview = "$dir/../libexec/blood-control/missioncenter-magpie-setup-linux"
-        if !(std.sys.Fs.exists(preview) ?? false) { preview = "$dir/vendor/magpie/missioncenter-magpie-setup-linux" }
+        source = "$dir/../libexec/blood-control/${setupName()}"
+        if !(std.sys.Fs.exists(source) ?? false) { source = "$dir/vendor/magpie/${setupName()}" }
     }
+    let script = read(source)
+    let ready = script.starts_with("#!/bin/sh")
+
+    let content = Gtk.box_new(1,12)
+    let head = label("Enabling Additional Values","title-2")
+    Gtk.wrap(head,1)
+    Gtk.add(content,head)
+    let intro = label("Some readings need permissions or drivers that are not set up by default. Your desktop asks for your password before anything changes.","")
+    Gtk.wrap(intro,1)
+    Gtk.add(content,intro)
     let list = Gtk.list()
     Gtk.style(list,c"boxed-list")
     Gtk.selectionMode(list,0)
-    for pair in [["CPU power draw","Makes the energy counters readable by all users. Programs can abuse them as a side channel to infer sensitive data (CVE-2020-8695 and CVE-2020-12912)."],["Per-process network usage","Grants NetHogs network capture and process inspection privileges."],["Fans","Runs sensor detection and loads the drivers it finds."]] {
+    let states:Vec<u64> = []
+    for pair in [["CPU temperature","Loads the sensor driver of the processor."],["CPU power draw","Makes the energy counters readable by all users. Programs can abuse them as a side channel to infer sensitive data (CVE-2020-8695 and CVE-2020-12912)."],["Per-process network usage","Grants NetHogs network capture and process inspection privileges."],["Fans","Runs sensor detection and loads the drivers it finds."]] {
         let row = Gtk.actionRow()
         Gtk.rowPlain(row,0)
         Gtk.rowTitle(row,translated(pair[0]))
         Gtk.rowText(row,translated(pair[1]))
+        let state = label("","setup-state")
+        Gtk.rowSuffix(row,state)
         Gtk.append(list,row)
+        states.push(state)
     }
     Gtk.add(content,list)
-    let note = label(if helper == "" { "Setup requires a system installation in /usr or /usr/local. All other features work with your existing permissions." } else { "These changes apply system-wide and ask for administrator authorization. Review the script before running it." },"dim-label")
-    Gtk.wrap(note,1)
-    Gtk.add(content,note)
-    let links = Gtk.box_new(0,6)
-    Gtk.halign(links,3)
-    let viewScript = button("text-x-generic-symbolic","View Script")
+    let notice = valueLabel("setup-notice")
+    Gtk.style(notice,c"card")
+    visible(notice,!ready)
+    if !ready { Gtk.text(notice,translated("The setup script is missing from this installation.")) }
+    Gtk.add(content,notice)
+
+    let footer = Gtk.box_new(0,8)
+    Gtk.style(footer,c"setup-footer")
     let wiki = button("mc-external-link-symbolic","Open Wiki")
-    Gtk.add(links,viewScript)
-    Gtk.add(links,wiki)
-    Gtk.add(content,links)
-    let actions = Gtk.box_new(0,6)
-    Gtk.halign(actions,3)
-    let revert = button("","Revert Additional Setup")
-    let run = button("","Run Additional Setup")
+    Gtk.add(footer,wiki)
+    let gap = Gtk.box_new(0,0)
+    Gtk.expand(gap,1)
+    Gtk.add(footer,gap)
+    let spinner = Gtk.spinner()
+    visible(spinner,false)
+    Gtk.add(footer,spinner)
+    let close = button("","Close")
+    Gtk.add(footer,close)
+    let run = Gtk.splitButton()
+    Gtk.splitChild(run,caption("mc-padlock-symbolic","Run Additional Setup"))
+    Gtk.splitTip(run,translated("More Options"))
     Gtk.style(run,c"suggested-action")
-    for w in [revert,run] {
-        Gtk.style(w,c"pill")
-        visible(w,helper != "")
-        Gtk.add(actions,w)
-    }
-    Gtk.add(content,actions)
-    let win = Gtk.hold(frame("Additional Setup",560,620,content))
-    Introduction { win:win,helper:move helper,preview:move preview,viewScript:viewScript,run:run,revert:revert,wiki:wiki }
+    wire(run)
+    let menu = Gtk.box_new(1,2)
+    let revert = menuItem(menu,"Revert Additional Setup","")
+    let viewScript = menuItem(menu,"View Script","")
+    Gtk.add(menu,Gtk.separator(0))
+    let copyCommand = menuItem(menu,"Copy Command","")
+    let copyRevert = menuItem(menu,"Copy Revert Command","")
+    let more = popover(menu)
+    Gtk.splitPopover(run,more)
+    Gtk.sensitive(run,if ready { 1 } else { 0 })
+    Gtk.add(footer,run)
+    let win = Gtk.hold(framed("Additional Setup",600,600,content,footer))
+    Introduction { win:win,helper:move helper,script:move script,source:move source,run:run,close:close,spinner:spinner,notice:notice,more:more,revert:revert,viewScript:viewScript,copyCommand:copyCommand,copyRevert:copyRevert,wiki:wiki,states:move states }
 }
 
-priv fn setupActions(mut ui:Introduction,parent:u64,toasts:u64) needs { Gtk,std.sys.Fs,std.sys.Process,std.mem.Arena,std.tasks.Tasks } {
+priv fn setupNotice(mut ui:Introduction,text:str,tone:str) needs { Gtk,std.mem.Arena } {
+    if ui.tone != "" { Gtk.unstyle(ui.notice,cstr(ui.tone)) }
+    if tone != "" { Gtk.style(ui.notice,cstr(tone)) }
+    ui.tone = tone.clone()
+    Gtk.text(ui.notice,cstr(text))
+    visible(ui.notice,text != "")
+}
+
+priv fn installed(program:str) -> bool needs { std.sys.Fs } {
+    for dir in ["/usr/local/sbin","/usr/local/bin","/usr/sbin","/usr/bin","/sbin","/bin"] { if std.sys.Fs.exists("$dir/$program") ?? false { return true } }
+    false
+}
+
+// What each row of the dialog says, in the same order.
+priv fn setupStates(s:Sample) -> Vec<str> needs { std.sys.Fs } {
+    let temperature = false
+    let power = false
+    let fan = false
+    for m in s.meters {
+        if m.key == "cpu" {
+            temperature = m.channels.contains("Temperature")
+            power = m.channels.contains("Power")
+        }
+        if meterKind(m) == "Fan" { fan = true }
+    }
+    let network = s.trafficStamp > 0 && diff(s.stamp,s.trafficStamp) < 15000
+    let out:Vec<str> = []
+    for on in [temperature,power,network,fan] { out.push(if on { "Available" } else { "Not available" }) }
+    if !network && !installed("nethogs") { out[2] = "NetHogs is not installed" }
+    if !fan && !installed("sensors-detect") { out[3] = "lm-sensors is not installed" }
+    out
+}
+
+priv fn showSetupStates(mut ui:Introduction,s:Sample) needs { Gtk,std.mem.Arena,std.sys.Fs } {
+    let now = setupStates(s)
+    let key = std.text.join(now,"|")
+    if key == ui.known { return }
+    for i in 0..now.len() {
+        let w = ui.states[i]
+        Gtk.text(w,translated(now[i]))
+        if now[i] == "Available" {
+            Gtk.unstyle(w,c"dim-label")
+            Gtk.style(w,c"success")
+        } else {
+            Gtk.unstyle(w,c"success")
+            Gtk.style(w,c"dim-label")
+        }
+    }
+    ui.known = move key
+}
+
+priv fn startSetup(mut ui:Introduction,revert:bool) needs { Gtk,Streams,std.mem.Arena } {
+    if ui.proc != 0 || ui.script == "" { return }
+    let argv = Streams.split(cstr(std.text.join(setupArguments(ui.helper,ui.script,revert),"\u{1}")),c"\u{1}",0)
+    // Output is dropped and errors are read, without waiting for either.
+    let proc = Streams.spawn(argv,8+16,0)
+    Streams.free(argv)
+    ui.reverting = revert
+    ui.errors = ""
+    if proc == 0 {
+        setupNotice(mut ui,"pkexec was not found. Install polkit, or copy the command from the menu and run it in a terminal.","error")
+        return
+    }
+    ui.proc = proc
+    // Keys such as Escape need a focused widget that stays usable.
+    let _ = Gtk.focus(ui.close)
+    Gtk.sensitive(ui.run,0)
+    visible(ui.spinner,true)
+    setupNotice(mut ui,"Waiting for your password and running the script. You can keep using Mission Center meanwhile.","")
+}
+
+priv fn setupErrors(mut ui:Introduction) needs { Streams } {
+    let buf = std.bytes.of_str(std.text.repeat(" ",4096))
+    for _ in 0..64 {
+        let count = Streams.receive(Streams.errors(ui.proc),mut buf,0,0)
+        if count <= 0 { return }
+        if ui.errors.len() < 16384 { ui.errors.push(std.text.from_utf8_lossy(buf.view_of()[0..count.to_u64()])) }
+    }
+}
+
+priv fn finishSetup(mut ui:Introduction,toasts:u64) -> bool needs { Gtk,Streams,std.mem.Arena } {
+    let code:i32 = if Streams.exited(ui.proc) != 0 { Streams.exitStatus(ui.proc) } else { -1 }
+    Streams.release(ui.proc)
+    ui.proc = 0
+    Gtk.sensitive(ui.run,1)
+    visible(ui.spinner,false)
+    let errors = ui.errors.trim()
+    let changed = true
+    let brief = ""
+    match setupResult(code) {
+        .Done => {
+            brief = if ui.reverting { "Additional Setup Reverted" } else { "Setup finished" }
+            if ui.reverting { setupNotice(mut ui,translated("Restart your computer at your earliest convenience to fully revert the changes.").to_str() ?? "","") }
+            else { setupNotice(mut ui,"Setup finished. New readings appear within a few seconds.","success") }
+        }
+        .Partly => {
+            brief = "Setup Finished With Warnings"
+            setupNotice(mut ui,"${translated(brief).to_str() ?? brief.clone()}\n$errors","warning")
+        }
+        .Dismissed => {
+            changed = false
+            brief = "Setup canceled"
+            setupNotice(mut ui,"The password prompt was closed. Nothing was changed.","")
+        }
+        .Refused => {
+            changed = false
+            brief = "Setup Script Failed"
+            setupNotice(mut ui,"The setup was not authorized. If no password prompt appeared, copy the command from the menu and run it in a terminal.\n$errors","error")
+        }
+        .Failed => {
+            brief = if ui.reverting { "Revert Setup Script Failed" } else { "Setup Script Failed" }
+            setupNotice(mut ui,"${translated(brief).to_str() ?? brief.clone()}\n$errors","error")
+        }
+    }
+    if Gtk.mapped(ui.win) == 0 { toast(toasts,translated(brief).to_str() ?? brief.clone()) }
+    changed
+}
+
+// Returns true once the script has changed something.
+priv fn setupActions(mut ui:Introduction,s:Sample,parent:u64,toasts:u64) -> bool needs { Gtk,Streams,std.sys.Fs,std.mem.Arena } {
+    if ui.proc != 0 {
+        let running = Streams.identifier(ui.proc) != 0
+        setupErrors(mut ui)
+        if !running { return finishSetup(mut ui,toasts) }
+    }
+    if Gtk.mapped(ui.win) == 0 { return false }
+    showSetupStates(mut ui,s)
+    if pop(ui.close) { let _ = Gtk.dialogClose(ui.win) }
     if pop(ui.wiki) { Gtk.uri(parent,c"https://gitlab.com/mission-center-devs/mission-center/-/wikis/home",0) }
     if pop(ui.viewScript) {
+        Gtk.dismiss(ui.more)
         let text = ""
-        listing(mut text,"missioncenter-magpie-setup-linux",read(ui.preview))
+        listing(mut text,setupName(),ui.script)
         sheet(parent,"View Script",text)
     }
-    let revert = pop(ui.revert)
-    let run = pop(ui.run)
-    if (run || revert) && ui.helper != "" {
-        ui.reverting = revert
-        confirm(parent,ui.win,if revert { "Revert the additional setup?" } else { "Run the additional setup?" },"This changes system-wide permissions and asks for administrator authorization.","Continue")
-    }
-    if event(ui.win,c"answer") != 1 { return }
-    Gtk.sensitive(ui.win,0)
-    let args:Vec<str> = [ui.helper.clone()]
-    if ui.reverting { args.push("--revert") }
-    let result = ""
-    scope {
-        let worker = fork { runCommand("/usr/bin/pkexec",args,180000000000) }
-        while !std.tasks.Task.is_finished(worker) {
-            while Gtk.iterate(0,0)!=0 {}
-            Gtk.sleep(20000)
+    for revert in [false,true] {
+        if pop(if revert { ui.copyRevert } else { ui.copyCommand }) {
+            Gtk.dismiss(ui.more)
+            Gtk.copy(Gtk.clipboard(parent),cstr(setupCommand(ui.helper,ui.source,revert)))
+            setupNotice(mut ui,"Command copied. Paste it into a terminal to run it there.","")
         }
-        result = std.tasks.Task.join_ok(move worker)
     }
-    Gtk.sensitive(ui.win,1)
-    if result.starts_with("Error:") { dialog(parent,"Additional Setup",result) }
-    else { toast(toasts,"Setup finished. Restart Mission Center to detect the new readings.") }
+    if pop(ui.run) { startSetup(mut ui,false) }
+    if pop(ui.revert) {
+        Gtk.dismiss(ui.more)
+        startSetup(mut ui,true)
+    }
+    false
+}
+
+// Closing the window withdraws a prompt that nobody answered. A script that
+// already runs as root is out of reach and finishes by itself.
+priv fn stopSetup(mut ui:Introduction) needs { Streams } {
+    closeTraffic(ui.proc)
+    ui.proc = 0
+}
+
+test "only a system copy of the setup script is run by its path" {
+    assert setupArguments("/usr/libexec/x","text",false) == ["pkexec","--disable-internal-agent","/usr/libexec/x"]
+    assert setupArguments("","text",true) == ["pkexec","--disable-internal-agent","/bin/sh","-c","text",setupName(),"--revert"]
+}
+
+test "setup commands survive unusual paths" {
+    assert setupCommand("/usr/libexec/x","",true) == "sudo '/usr/libexec/x' --revert"
+    assert setupCommand("","/tmp/it's here",false) == "sudo sh -c \"$$(cat '/tmp/it'\\''s here')\" setup"
+}
+
+test "a dismissed prompt is not a failure" {
+    assert setupResult(0) is .Done
+    assert setupResult(3) is .Partly
+    assert setupResult(126) is .Dismissed
+    assert setupResult(127) is .Refused
+    assert setupResult(1) is .Failed && setupResult(-1) is .Failed
 }
 
 priv fn openNetwork(win:u64,kind:str) needs { Gtk,std.mem.Arena } {

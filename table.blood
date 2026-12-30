@@ -30,6 +30,8 @@ priv struct Table {
     checks:Vec<u64>
     treeMode:u64
     reset:u64
+    actions:Vec<Trigger>
+    tight:bool = false
     collapse:u64
     details:u64
     triggers:Vec<Trigger>
@@ -51,28 +53,26 @@ priv fn trigger(mut list:Vec<Trigger>,w:u64,verb:str,unit:bool) { list.push(Trig
 
 priv fn table(service:bool,systemd:bool) -> Table needs { Gtk,std.mem.Arena } {
     let pane = Gtk.box_new(1,12)
-    Gtk.style(pane,c"page")
+    Gtk.style(pane,c"table-page")
 
     let search = Gtk.search()
     Gtk.placeholder(search,translated("Type a name or PID to search"))
     Gtk.size(search,420,-1)
     Gtk.halign(search,3)
     let _ = Gtk.connect(search,c"stop-search",Gtk.onClick().raw(),search,0,0)
-    visible(search,false)
-    Gtk.add(pane,search)
 
     let top = Gtk.box_new(0,12)
-    let names = Gtk.box_new(1,2)
+    let names = Gtk.box_new(1,if service { 5 } else { 8 })
     Gtk.expand(names,1)
-    Gtk.valign(names,3)
+    if service { Gtk.valign(names,3) }
     let title = label("","title-1")
-    let subtitle = label("","dim-label")
+    let subtitle = label("","")
     for w in [title,subtitle] {
         Gtk.ellipsis(w,3)
         Gtk.add(names,w)
     }
     Gtk.add(top,names)
-    let side = Gtk.box_new(1,6)
+    let side = Gtk.box_new(1,10)
     Gtk.valign(side,2)
     Gtk.add(top,side)
     let bar = Gtk.box_new(0,6)
@@ -96,42 +96,53 @@ priv fn table(service:bool,systemd:bool) -> Table needs { Gtk,std.mem.Arena } {
     Gtk.add(options,Gtk.separator(0))
     let reset = menuItem(options,"Reset to Default","")
     let more = Gtk.menuButton()
-    Gtk.menuChild(more,caption("mc-general-properties-symbolic","View"))
+    Gtk.menuIcon(more,c"mc-general-properties-symbolic")
+    Gtk.tip(more,translated("View"))
     Gtk.menuPopover(more,popover(options))
     Gtk.add(bar,more)
-    let collapse = button("mc-list-collapse-symbolic","Expand All")
+    let collapse = button("mc-list-expand-symbolic","Expand All")
     Gtk.add(bar,collapse)
 
     let triggers:Vec<Trigger> = []
+    // Everything in the bars with a caption that narrow windows drop.
+    let actions:Vec<Trigger> = []
     let linked = Gtk.box_new(0,0)
     Gtk.style(linked,c"linked")
+    let restart:u64 = 0
     if service {
         for pair in [["media-playback-start-symbolic","Start"],["media-playback-stop-symbolic","Stop"],["view-refresh-symbolic","Restart"]] {
             let w = button(pair[0],pair[1])
             trigger(mut triggers,w,pair[1],true)
-            Gtk.add(linked,w)
+            trigger(mut actions,w,pair[1],true)
+            if pair[1] == "Restart" { restart = w } else { Gtk.add(linked,w) }
         }
     }
     for pair in [["media-playback-stop-symbolic","Stop"],["mc-cross-small-circle-filled-symbolic","Force Stop"]] {
         let w = button(pair[0],pair[1])
         trigger(mut triggers,w,pair[1],false)
+        trigger(mut actions,w,pair[1],false)
         Gtk.add(linked,w)
     }
     Gtk.add(bar,linked)
+    if restart != 0 { Gtk.add(bar,restart) }
     let details = button("mc-details-symbolic","Details")
+    trigger(mut actions,details,"Details",false)
     Gtk.add(bar,details)
 
     let filters:Vec<u64> = []
-    let clear = button("mc-arrow-circular-top-right-symbolic","Remove Filters")
+    let clear = button("edit-clear-all-symbolic","Remove Filters")
     if service {
         let row = Gtk.box_new(0,6)
         Gtk.halign(row,2)
         let group = Gtk.box_new(0,0)
         Gtk.style(group,c"linked")
+        Gtk.boxEven(group,1)
+        trigger(mut actions,clear,"Remove Filters",true)
         for pair in [["mc-service-running","Running"],["mc-service-failed","Failed"],["mc-service-stopped","Stopped"],["mc-service-disabled","Disabled"]] {
             let w = Gtk.toggle(c"")
             Gtk.buttonChild(w,caption(pair[0],pair[1]))
             filters.push(w)
+            trigger(mut actions,w,pair[1],true)
             Gtk.add(group,w)
         }
         Gtk.add(row,group)
@@ -162,14 +173,18 @@ priv fn table(service:bool,systemd:bool) -> Table needs { Gtk,std.mem.Arena } {
         columns.push(col)
     }
     let _ = Gtk.connect(view,c"activate",Gtk.onActivate().raw(),0,0,0)
-    // GTK builds one title per column inside the header. Numbers align with
-    // the trailing edge, so their titles do too.
+    // GTK builds one title per column inside the header, followed by the sort
+    // arrow. Numbers align with the trailing edge, so their titles do too. The
+    // arrow keeps its space while hidden, so reversing puts it in front.
     let heading = Gtk.first(Gtk.first(view))
     for i in 0..columns.len() {
         if heading == 0 { break }
         if i > 0 && i < 10 {
             let inner = Gtk.first(heading)
-            Gtk.halign(inner,2)
+            let text = Gtk.first(inner)
+            Gtk.direction(inner,2)
+            Gtk.halign(inner,1)
+            if text != 0 { Gtk.justify(text,1) }
         }
         heading = Gtk.next(heading)
     }
@@ -179,7 +194,6 @@ priv fn table(service:bool,systemd:bool) -> Table needs { Gtk,std.mem.Arena } {
     Gtk.policy(frame,1,1)
     Gtk.child(frame,view)
     Gtk.grow(frame,1)
-    Gtk.style(frame,c"card")
     Gtk.style(frame,c"table-frame")
     Gtk.overflow(frame,1)
     let layers = Gtk.overlay()
@@ -205,7 +219,7 @@ priv fn table(service:bool,systemd:bool) -> Table needs { Gtk,std.mem.Arena } {
     for pair in [["Stop","Ctrl+E"],["Force Stop","Ctrl+X"],["Pause",""],["Resume",""],["Hang Up","SIGHUP"],["Interrupt","SIGINT"],["User Signal 1","SIGUSR1"],["User Signal 2","SIGUSR2"]] {
         trigger(mut triggers,menuItem(popup.menu,pair[0],pair[1]),pair[0],false)
     }
-    Table { pane:pane,top:top,title:title,subtitle:subtitle,search:search,empty:empty,popup:move popup,filters:move filters,clear:clear,view:view,model:model,selection:selection,columns:move columns,checks:move checks,treeMode:treeMode,reset:reset,collapse:collapse,details:details,triggers:move triggers,service:service,systemd:systemd }
+    Table { pane:pane,top:top,title:title,subtitle:subtitle,search:search,empty:empty,popup:move popup,filters:move filters,clear:clear,view:view,model:model,selection:selection,columns:move columns,checks:move checks,treeMode:treeMode,reset:reset,actions:move actions,collapse:collapse,details:details,triggers:move triggers,service:service,systemd:systemd }
 }
 
 // ---- cells
@@ -234,6 +248,8 @@ priv fn paintCell(cell:u64,item:u64,col:u64) needs { Gtk,std.mem.Arena } {
     Gtk.targetable(arrow,if fold == 0 { 0 } else { 1 })
     Gtk.icon(arrow,if fold == 2 { c"pan-down-symbolic" } else { c"pan-end-symbolic" })
     let kind = Gtk.fetch(item,c"kind")
+    Gtk.iconSize(icon,if kind == 2 || kind == 7 { 24 } else { 16 })
+    if kind == 1 || kind == 2 || kind == 7 { Gtk.style(cell,c"tall") } else { Gtk.unstyle(cell,c"tall") }
     visible(icon,kind != 1)
     if kind == 1 { Gtk.style(name,c"heading") } else { Gtk.unstyle(name,c"heading") }
     if kind == 2 { Gtk.setIcon(icon,Gtk.fetch(item,c"gicon")) }
@@ -241,6 +257,7 @@ priv fn paintCell(cell:u64,item:u64,col:u64) needs { Gtk,std.mem.Arena } {
         Gtk.setName(icon,match kind { 3 => c"mc-service-running", 4 => c"mc-service-failed", 5 => c"mc-service-stopped", 6 => c"mc-service-disabled", 7 => c"application-x-executable", _ => c"mc-process" })
     }
     Gtk.text(name,cstr(text))
+    Gtk.tip(name,if text.len() > 28 { cstr(text) } else { c"" })
     let background = Gtk.next(name)
     let away = Gtk.fetch(item,c"away") != 0
     visible(background,away)
@@ -268,11 +285,10 @@ pub fn control_setup(_factory:u64,cell:u64,col:u64) {
         let _ = Gtk.connect(arrow,c"clicked",Gtk.onFold().raw(),box,0,0)
         Gtk.add(box,arrow)
         let icon = Gtk.image()
-        Gtk.iconSize(icon,20)
         Gtk.add(box,icon)
         let name = Gtk.label(c"")
         Gtk.align(name,0.0)
-        Gtk.ellipsis(name,3)
+        Gtk.ellipsis(name,2)
         Gtk.add(box,name)
         let background = Gtk.image()
         Gtk.setName(background,c"mc-app-background-symbolic")
@@ -484,19 +500,24 @@ priv fn present(mut t:Table,move rows:Vec<Row>,s:Sample) needs { Gtk,std.mem.Are
 }
 
 priv fn columnTotals(t:Table,s:Sample) needs { Gtk,std.mem.Arena } {
-    let gpu:u64 = 0
-    let found = false
+    let totals:Map<u64,u64> = Map.new()
+    totals.insert(2,s.cpu)
+    totals.insert(3,s.memory)
     for m in s.meters {
-        if m.key.starts_with("card") && m.graph.len() > 0 {
-            gpu = std.num.max(gpu,m.graph[m.graph.len()-1])
-            found = true
-        }
+        if m.graph.len() == 0 { continue }
+        let load = m.graph[m.graph.len()-1]
+        if m.key == "ram" && m.second.len() > 0 { totals.insert(4,m.second[m.second.len()-1]) }
+        if m.key.starts_with("disk-") { totals.insert(5,std.num.max(load,totals.lookup(5) ?? 0)) }
+        if !m.key.starts_with("card") { continue }
+        totals.insert(7,std.num.max(load,totals.lookup(7) ?? 0))
+        let memory = m.channels.lookup("Memory") ?? []
+        let size = m.limits.lookup("Memory") ?? 0
+        if memory.len() > 0 && size > 0 { totals.insert(8,std.num.max(pct(memory[memory.len()-1],size),totals.lookup(8) ?? 0)) }
     }
     let names = columnNames()
-    for i in [2u64,3,7] {
+    for i in [2u64,3,4,5,7,8] {
         let name = translated(names[i]).to_str() ?? names[i].clone()
-        let total = if i == 2 { s.cpu } else if i == 3 { s.memory } else { gpu }
-        Gtk.columnTitle(t.columns[i],cstr(if i == 7 && !found { name.clone() } else { "$name  $total%" }))
+        Gtk.columnTitle(t.columns[i],cstr(if totals.lookup(i) is .Some(total) { "$name\n$total%" } else { name.clone() }))
     }
 }
 
@@ -537,7 +558,10 @@ priv fn tableControls(mut t:Table,code:u64) -> bool needs { Gtk,std.mem.Arena } 
     if pop(t.collapse) || (code == 13 && nested) {
         t.expandAll = !t.expandAll
         t.folded = Set.new()
-        Gtk.buttonChild(t.collapse,caption("mc-list-collapse-symbolic",if t.expandAll { "Collapse All" } else { "Expand All" }))
+        let icon = if t.expandAll { "mc-list-collapse-symbolic" } else { "mc-list-expand-symbolic" }
+        let title = if t.expandAll { "Collapse All" } else { "Expand All" }
+        Gtk.buttonChild(t.collapse,caption(icon,title))
+        tighten(t.collapse,title,t.tight)
         changed = true
     }
     let fold = event(t.view,c"fold")
@@ -559,10 +583,18 @@ priv fn tableControls(mut t:Table,code:u64) -> bool needs { Gtk,std.mem.Arena } 
     }
     if t.service {
         let active = filterMask(t) != 0
-        visible(t.clear,active)
+        Gtk.sensitive(t.clear,if active { 1 } else { 0 })
         if pop(t.clear) { for w in t.filters { Gtk.set(w,0) } }
     }
     changed
+}
+
+// Narrow windows keep the icons of the buttons and drop their captions.
+priv fn tightenTable(mut t:Table,on:bool) needs { Gtk,std.mem.Arena } {
+    t.tight = on
+    tighten(t.collapse,if t.expandAll { "Collapse All" } else { "Expand All" },on)
+    for a in t.actions { tighten(a.w,a.verb,on) }
+    Gtk.size(t.search,if on { 200 } else { 420 },-1)
 }
 
 priv fn toggleFold(mut t:Table,pos:u64) {

@@ -18,6 +18,8 @@
 # along with this program.  If not, see <http://www.gnu.org/licenses/>.
 #
 # SPDX-License-Identifier: GPL-3.0-or-later
+#
+# Changed for Mission Center in Blood: also loads the CPU temperature driver.
 
 # Mission Center additional setup script.
 # ---------------------------------------
@@ -36,6 +38,7 @@ if [ "$(id -u)" -ne 0 ]; then
 fi
 
 powercap_rule="/etc/udev/rules.d/99-powercap.rules"
+modules_file="/etc/modules-load.d/blood-control.conf"
 nethogs=$(command -v nethogs)
 
 failed=0
@@ -49,6 +52,16 @@ fail() {
 skip() {
     echo "$1" >&2
     skipped=1
+}
+
+has_cpu_sensor() {
+    for file in /sys/class/hwmon/hwmon*/name; do
+        [ -r "$file" ] || continue
+        case "$(cat "$file")" in
+            coretemp | k10temp | zenpower | cpu_thermal) return 0 ;;
+        esac
+    done
+    return 1
 }
 
 if [ "$1" != "--revert" ]; then
@@ -71,12 +84,28 @@ if [ "$1" != "--revert" ]; then
     else
         skip "sensors-detect was not found. Install lm-sensors and run the setup again to detect more fans."
     fi
+
+    if ! has_cpu_sensor; then
+        case "$(grep -m 1 '^vendor_id' /proc/cpuinfo)" in
+            *GenuineIntel*) driver=coretemp ;;
+            *AuthenticAMD* | *HygonGenuine*) driver=k10temp ;;
+            *) driver= ;;
+        esac
+        if [ -n "$driver" ] && modprobe "$driver" && has_cpu_sensor; then
+            # Load it again after a restart.
+            { mkdir -p "${modules_file%/*}" && echo "$driver" >"$modules_file"; } ||
+                fail "Failed to write $modules_file."
+        else
+            skip "No CPU temperature sensor was found."
+        fi
+    fi
 else
     if [ -n "$nethogs" ] && [ -n "$(getcap "$nethogs" 2>/dev/null)" ]; then
         setcap -r "$nethogs" || fail "Failed to remove capabilities from $nethogs."
     fi
 
     rm -f "$powercap_rule" || fail "Failed to remove $powercap_rule."
+    rm -f "$modules_file" || fail "Failed to remove $modules_file."
 fi
 
 if [ "$failed" -ne 0 ]; then

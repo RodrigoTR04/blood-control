@@ -1,13 +1,14 @@
 namespace control
 
-priv fn refresh(mut s: Sample,proc:u64) needs { std.sys.Fs,std.sys.Process,std.sys.Clock,Linux,Streams } {
+priv fn refresh(mut s: Sample) needs { std.sys.Fs,std.sys.Process,std.sys.Clock,Linux,Streams } {
     hardware(mut s)
     let now = std.sys.Clock.now()/1000000
     s.elapsed = diff(now,s.stamp)
     s.stamp = now
+    s.ticks += 1
     s.previous = std.mem.take(mut s.meters)
     registry(mut s)
-    traffic(mut s,proc)
+    traffic(mut s)
     tasks(mut s)
     processor(mut s)
     memory(mut s)
@@ -29,7 +30,7 @@ priv fn snapshot(s: Sample) needs { std.sys.Stdio } {
 
 priv fn style() needs { Gtk } {
     let css = Gtk.css()
-    Gtk.load(css,c".side { background-color: var(--sidebar-bg-color); color: var(--sidebar-fg-color); box-shadow: inset -1px 0 var(--sidebar-shade-color); } .side row { padding: 8px; margin: 1px 6px; border-radius: 9px; } .tile-title { font-size: 1.05em; } .page { padding: 6px 18px 18px 18px; } .sheet { padding: 6px 18px 24px 18px; } .fact-key { font-size: 0.85em; opacity: 0.75; } .fact-value { font-size: 1.15em; font-weight: bold; font-feature-settings: 'tnum'; } .fact-detail { font-size: 0.88em; } .fact-name { font-size: 0.92em; } .trace-solid { border-left: 3px solid currentColor; padding-left: 8px; } .trace-dash { border-left: 3px dashed currentColor; padding-left: 8px; } .tone-3584e4 .trace-solid, .tone-3584e4 .trace-dash { border-color: #3584e4; } .tone-62a0ea .trace-solid, .tone-62a0ea .trace-dash { border-color: #62a0ea; } .tone-26a269 .trace-solid, .tone-26a269 .trace-dash { border-color: #26a269; } .tone-c061cb .trace-solid, .tone-c061cb .trace-dash { border-color: #c061cb; } .tone-e6614b .trace-solid, .tone-e6614b .trace-dash { border-color: #e6614b; } .listing { padding: 12px; font-size: 0.85em; } .menu-box { padding: 6px; } .menu-item { font-weight: normal; padding: 4px 10px; min-height: 20px; } .menu-heading { font-size: 0.85em; font-weight: bold; opacity: 0.6; margin: 6px 10px 2px 10px; } .menu-box checkbutton { padding: 2px 6px; } .menu-box separator { margin: 4px 0; } .shortcut { opacity: 0.55; font-size: 0.9em; } .keycap { font-size: 0.85em; padding: 2px 8px; border-radius: 6px; background-color: alpha(currentColor,0.08); box-shadow: inset 0 -1px alpha(currentColor,0.15); } window.native-frame { box-shadow: none; border-radius: 0; outline: none; padding: 0; --window-radius: 0px; transition: none; } .tabs button { padding-left: 12px; padding-right: 12px; } .table-frame columnview { background: none; } .table-frame columnview > listview > row > cell { padding: 0; } .cell { padding: 6px 10px; font-feature-settings: 'tnum'; } .expander { min-width: 20px; min-height: 20px; padding: 0; margin: 0; } .theme { min-width: 40px; min-height: 40px; padding: 0; border-radius: 9999px; box-shadow: inset 0 0 0 1px alpha(currentColor,0.25); } .theme:checked { box-shadow: inset 0 0 0 3px var(--accent-bg-color); } .theme.follow { background: linear-gradient(to bottom right,#ffffff 49.99%,#202020 50.01%); } .theme.light { background: #ffffff; } .theme.dark { background: #202020; }",-1)
+    Gtk.load(css,c".side row { padding: 10px 8px; margin: 1px 6px; border-radius: 9px; } .page { padding: 10px; } .table-page { padding: 20px; } .sheet { padding: 6px 18px 24px 18px; } .fact-key { font-size: 0.82em; } .fact-value { font-size: 1.18em; font-weight: 800; font-feature-settings: 'tnum'; } .fact-detail { font-size: 0.82em; } .fact-name { font-size: 0.92em; } .trace-solid { border-left: 3px solid currentColor; padding-left: 8px; } .trace-dash { border-left: 3px dotted currentColor; padding-left: 8px; } .tone-1c71d8 .trace-solid, .tone-1c71d8 .trace-dash { border-color: #1c71d8; } .tone-62a0ea .trace-solid, .tone-62a0ea .trace-dash { border-color: #62a0ea; } .tone-26a269 .trace-solid, .tone-26a269 .trace-dash { border-color: #26a269; } .tone-dc8add .trace-solid, .tone-dc8add .trace-dash { border-color: #dc8add; } .tone-f66151 .trace-solid, .tone-f66151 .trace-dash { border-color: #f66151; } .listing { padding: 12px; font-size: 0.85em; } .menu-box { padding: 6px; } .menu-item { font-weight: normal; padding: 4px 10px; min-height: 20px; } .menu-heading { font-size: 0.85em; font-weight: bold; opacity: 0.6; margin: 6px 10px 2px 10px; } .menu-box checkbutton { padding: 2px 6px; } .menu-box separator { margin: 4px 0; } .shortcut { opacity: 0.55; font-size: 0.9em; } .keycap { font-size: 0.85em; padding: 2px 8px; border-radius: 6px; background-color: alpha(currentColor,0.08); box-shadow: inset 0 -1px alpha(currentColor,0.15); } window.native-frame { box-shadow: none; border-radius: 0; outline: none; padding: 0; --window-radius: 0px; transition: none; } .flipped { transform: rotate(180deg); } .table-frame { border: 1px solid var(--border-color); border-radius: 12px; background-color: var(--view-bg-color); } .table-frame columnview { background: none; } .setup-notice { font-size: 0.95em; } .table-frame columnview > listview > row > cell { padding: 0; } .table-frame columnview > header > button { padding: 5px 10px; min-height: 26px; } .table-frame columnview > listview { padding: 0 0 4px 0; } .table-frame columnview > listview > row { border-radius: 8px; } .setup-notice { padding: 10px 12px; } .setup-notice.error { color: var(--error-color); } .setup-notice.warning { color: var(--warning-color); } .setup-notice.success { color: var(--success-color); } .setup-state { font-size: 0.88em; } .setup-footer { padding: 10px 18px 14px 18px; } .cell { padding: 7px 10px; font-feature-settings: 'tnum'; } .cell.tall { padding-top: 9px; padding-bottom: 9px; } .expander { min-width: 20px; min-height: 20px; padding: 0; margin: 0; } .theme { min-width: 40px; min-height: 40px; padding: 0; border-radius: 9999px; box-shadow: inset 0 0 0 1px alpha(currentColor,0.25); } .theme:checked { box-shadow: inset 0 0 0 3px var(--accent-bg-color); } .theme.follow { background: linear-gradient(to bottom right,#ffffff 49.99%,#202020 50.01%); } .theme.light { background: #ffffff; } .theme.dark { background: #202020; }",-1)
     Gtk.install(Gtk.display(),css,600)
     Gtk.release(css)
 }
@@ -72,16 +73,11 @@ priv fn mainMenu() -> MainMenu needs { Gtk,std.mem.Arena } {
     let speeds = grouped(rates,["0.5 s","1 s","2 s","5 s"],[])
     Gtk.add(menu,rates)
     Gtk.add(menu,Gtk.separator(0))
-    let items:Vec<u64> = [
-        menuItem(menu,"Summary","Ctrl+M"),
-        menuItem(menu,"Usage Log","Ctrl+U"),
-        menuItem(menu,"Preferences","Ctrl+,"),
-        menuItem(menu,"System Information","Ctrl+A"),
-        menuItem(menu,"Keyboard Shortcuts","Ctrl+?"),
-        menuItem(menu,"Wiki",""),
-        menuItem(menu,"Additional Setup",""),
-        menuItem(menu,"About","")
-    ]
+    let items:Vec<u64> = []
+    // An empty title separates two groups.
+    for pair in [["Summary","Ctrl+M"],["Usage Log","Ctrl+U"],["",""],["Preferences","Ctrl+,"],["System Information","Ctrl+A"],["Keyboard Shortcuts","Ctrl+?"],["",""],["Wiki",""],["Additional Setup",""],["",""],["About",""]] {
+        if pair[0] == "" { Gtk.add(menu,Gtk.separator(0)) } else { items.push(menuItem(menu,pair[0],pair[1])) }
+    }
     let pop = popover(menu)
     let button = Gtk.menuButton()
     Gtk.menuIcon(button,c"open-menu-symbolic")
@@ -95,10 +91,10 @@ priv struct UnitRequest {
     reload:bool = false
 }
 
-priv fn sampler(jobs:std.sync.Channel<Sample>,done:std.sync.Channel<Sample>,proc:u64) needs { std.sys.Fs,std.sys.Process,std.sys.Clock,Linux,Streams } {
+priv fn sampler(jobs:std.sync.Channel<Sample>,done:std.sync.Channel<Sample>) needs { std.sys.Fs,std.sys.Process,std.sys.Clock,Linux,Streams } {
     while true {
         let s = jobs.recv() catch { std.sync.ChannelClosed { .. } => { return } }
-        refresh(mut s,proc)
+        refresh(mut s)
         if done.send(move s) is .Err(_) { return }
     }
 }
@@ -110,7 +106,7 @@ priv fn lister(jobs:std.sync.Channel<UnitRequest>,done:std.sync.Channel<UnitSamp
     }
 }
 
-priv fn desktop(mut s:Sample,proc:u64,nv:u64) needs { Nv,std.Unsafe,std.tasks.Tasks,Gtk,Linux,Streams,Journal,std.sys.Env,std.sys.Process,std.sys.Fs,std.sys.Clock,std.mem.Arena } {
+priv fn desktop(mut s:Sample,nv:u64) needs { Nv,std.Unsafe,std.tasks.Tasks,Gtk,Linux,Streams,Journal,std.sys.Env,std.sys.Process,std.sys.Fs,std.sys.Clock,std.mem.Arena } {
     // The desktop file has the same name, which ties the window to its icon.
     Gtk.programName(c"io.missioncenter.Blood")
     Gtk.applicationName(c"Mission Center")
@@ -123,40 +119,57 @@ priv fn desktop(mut s:Sample,proc:u64,nv:u64) needs { Nv,std.Unsafe,std.tasks.Ta
     Gtk.hide_close(win,1)
     let toasts = Gtk.toastArea()
     Gtk.adwContent(win,toasts)
-    let root = Gtk.box_new(0,0)
+    let root = Gtk.splitView()
+    Gtk.splitMin(root,272.0)
     Gtk.toastChild(toasts,root)
 
     let p = performance()
-    Gtk.add(root,p.sidebar)
+    Gtk.splitSidebar(root,p.sidebar)
     let body = Gtk.shell()
-    Gtk.expand(body,1)
-    Gtk.add(root,body)
+    Gtk.splitContent(root,body)
     let bar = Gtk.bar()
     Gtk.shellTop(body,bar)
-    let nav = Gtk.box_new(0,6)
-    Gtk.style(nav,c"tabs")
-    let tabs = grouped(nav,["Performance","Apps","Services"],["mc-speedometer-symbolic","mc-overlapping-windows-symbolic","system-run-symbolic"])
-    for w in tabs { Gtk.style(w,c"flat") }
-    Gtk.center(bar,nav)
+    let views = Gtk.viewStack()
+    let nav = Gtk.switcher()
+    Gtk.switcherPolicy(nav,1)
+    Gtk.switcherStack(nav,views)
+    // The title holds the tabs, or a search entry while searching.
+    let heading = Gtk.stack()
+    Gtk.stackFade(heading,1)
+    Gtk.stackEven(heading,0)
+    let _ = Gtk.stackAdd(heading,nav)
+    // Shown instead of the tabs while they are at the bottom.
+    let blank = Gtk.box_new(0,0)
+    let _ = Gtk.stackAdd(heading,blank)
+    Gtk.center(bar,heading)
+    let lowerTabs = Gtk.switcherBar()
+    Gtk.switcherBarStack(lowerTabs,views)
+    Gtk.shellBottom(body,lowerTabs)
     let sidebar = iconToggle("mc-sidebar-toggle-left-symbolic","Toggle Sidebar")
     Gtk.start(bar,sidebar)
     let menu = mainMenu()
     Gtk.end(bar,menu.button)
+    let about = iconButton("mc-info-outline-symbolic","System Information")
+    Gtk.end(bar,about)
     let pause = iconToggle("media-playback-pause-symbolic","Pause Updates")
     Gtk.end(bar,pause)
-    let deviceInfo = iconToggle("mc-info-outline-symbolic","Toggle Device Information")
-    Gtk.end(bar,deviceInfo)
     let find = iconToggle("system-search-symbolic","Search")
     Gtk.end(bar,find)
-    let pages = Gtk.box_new(1,0)
-    Gtk.shellContent(body,pages)
+    let deviceInfo = iconToggle("mc-sidebar-toggle-left-symbolic","Toggle Device Information")
+    Gtk.style(deviceInfo,c"flipped")
+    Gtk.end(bar,deviceInfo)
+    Gtk.shellContent(body,views)
     let systemd = std.sys.Fs.exists("/run/systemd/system") ?? false
     let tasksView = table(false,systemd)
     let svcView = table(true,systemd)
-    for w in [p.detail,tasksView.pane,svcView.pane] {
-        Gtk.grow(w,1)
-        Gtk.add(pages,w)
+    let panes = [p.detail,tasksView.pane,svcView.pane]
+    let paneTitles = ["Performance","Apps","Services"]
+    let paneIcons = ["mc-speedometer-symbolic","mc-overlapping-windows-symbolic","system-run-symbolic"]
+    for i in 0..panes.len() {
+        Gtk.grow(panes[i],1)
+        let _ = Gtk.viewAdd(views,panes[i],cstr(paneTitles[i]),translated(paneTitles[i]),cstr(paneIcons[i]))
     }
+    for w in [tasksView.search,svcView.search] { let _ = Gtk.stackAdd(heading,w) }
     shortcuts(win)
 
     let dir = configDir()
@@ -169,14 +182,14 @@ priv fn desktop(mut s:Sample,proc:u64,nv:u64) needs { Nv,std.Unsafe,std.tasks.Ta
     initTable(mut svcView,panel,"servicesLayout")
     // Saved as "tab". Older versions stored "page" with a different numbering.
     let firstPage = setting(panel,"tab",0)
-    if firstPage < tabs.len() { Gtk.set(tabs[firstPage],1) }
+    if firstPage < panes.len() { Gtk.viewShow(views,panes[firstPage]) }
     let theme = setting(panel,"theme",0)
     if theme < menu.themes.len() { Gtk.set(menu.themes[theme],1) }
-    let width = std.num.clamp(setting(panel,"width",1120),640,8192)
+    let width = std.num.clamp(setting(panel,"width",1120),400,8192)
     let height = std.num.clamp(setting(panel,"height",760),400,8192)
     Gtk.resize(win,width.to_i32(),height.to_i32())
     if setting(panel,"maximized",0) == 1 { Gtk.maximize(win) }
-    Gtk.size(win,640,420)
+    Gtk.size(win,400,420)
     Gtk.addBreakpoint(win,Gtk.breakpoint(Gtk.condition(c"max-width: 1040px")))
     Gtk.set(sidebar,if setting(panel,"sidebar",1) == 1 { 1 } else { 0 })
     Gtk.set(deviceInfo,if setting(panel,"info",1) == 1 { 1 } else { 0 })
@@ -201,8 +214,12 @@ priv fn desktop(mut s:Sample,proc:u64,nv:u64) needs { Nv,std.Unsafe,std.tasks.Ta
     let ejecting = EjectDialog {}
     let compact = false
     let small = false
+    let overlaid = false
+    let beside = Gtk.active(sidebar) != 0
+    let sliding = false
     let around = surroundings()
     let force = true
+    let renew = false
     paintDevices(mut p,s,panel)
     // The sample taken at startup fills the first frame.
     s.options = options(panel)
@@ -211,11 +228,18 @@ priv fn desktop(mut s:Sample,proc:u64,nv:u64) needs { Nv,std.Unsafe,std.tasks.Ta
     // Settle who decorates before the window appears. Switching afterwards
     // would flash, and the added title bar would shrink the remembered size.
     let firstBar = titleBar(preference(panel,"titlebar"),around)
+    if width <= 1040 {
+        // Start with the narrow layout, or the window opens too wide.
+        Gtk.stackShow(heading,blank)
+        visible(p.infoBox,false)
+        tightenTable(mut tasksView,true)
+        tightenTable(mut svcView,true)
+    }
     Gtk.realize(win)
     applyTitleBar(win,firstBar)
     placeButtons(p.sideBar,bar,places(firstPage == 0 && Gtk.active(sidebar) != 0,false,firstBar))
     Gtk.present(win)
-    let _ = Gtk.focus(if firstPage == 0 { p.list } else { tabs[choice(tabs)] })
+    let _ = Gtk.focus(if firstPage == 0 { p.list } else if firstPage == 1 { tasksView.view } else { svcView.view })
     if panel.saved.len()==0 && dir!="" { Gtk.dialogShow(onboarding.win,win) }
     // Workers take samples and read the usage log while the loop below keeps
     // handling input. Each has at most one job in flight.
@@ -229,12 +253,12 @@ priv fn desktop(mut s:Sample,proc:u64,nv:u64) needs { Nv,std.Unsafe,std.tasks.Ta
     let analysed:std.sync.Channel<UsageResult> = std.sync.Channel.new(1)
     scope {
         let analysisWorker = fork { analyst(analyses,analysed) }
-        let sampleWorker = fork { sampler(samples,sampled,proc) }
+        let sampleWorker = fork { sampler(samples,sampled) }
         let listWorker = fork { lister(requests,listed,systemd) }
         while Gtk.visible(win) != 0 {
             provide { std.mem.Arena } {
                 while Gtk.iterate(0,0) != 0 {}
-                let page = choice(tabs)
+                let page = shownPage(views,panes)
                 let code = event(win,c"shortcut")
                 if Gtk.openDialog(win) != 0 && code != 2 { code = 0 }
                 let codes = menuCodes()
@@ -265,11 +289,12 @@ priv fn desktop(mut s:Sample,proc:u64,nv:u64) needs { Nv,std.Unsafe,std.tasks.Ta
                     _ => {}
                 }
                 if code >= 5 && code <= 7 {
-                    Gtk.set(tabs[code-5],1)
-                    page = choice(tabs)
+                    Gtk.viewShow(views,panes[code-5])
+                    page = code-5
                     compact = false
                 }
                 if code == 11 { compact = !compact }
+                if pop(about) { systemInfo(win,s) }
                 if pop(p.expandWindow) { compact = false }
                 if pop(logPage.open) { Gtk.dialogShow(logView.win,win) }
                 if pop(logPage.remove) { confirm(win,logView.win,"Delete the usage log?","Everything recorded so far is removed. Exported files are kept.","Delete") }
@@ -285,7 +310,11 @@ priv fn desktop(mut s:Sample,proc:u64,nv:u64) needs { Nv,std.Unsafe,std.tasks.Ta
                     Gtk.prefsToast(panel.win,note)
                 }
                 usageActions(mut logView,mut log,s,panel,win,toasts,analyses,analysed)
-                if Gtk.mapped(onboarding.win) != 0 { setupActions(mut onboarding,win,toasts) }
+                if setupActions(mut onboarding,s,win,toasts) {
+                    // The sampler reads this process, so replace it between samples.
+                    renew = true
+                    force = true
+                }
 
                 // The menu offers preset intervals. Preferences accept any value.
                 let interval = std.num.max(preference(panel,"interval"),100)
@@ -306,36 +335,56 @@ priv fn desktop(mut s:Sample,proc:u64,nv:u64) needs { Nv,std.Unsafe,std.tasks.Ta
                 let now = std.sys.Clock.now()/1000000
                 let narrow = Gtk.atBreakpoint(win) != 0
                 let tiny = narrow && Gtk.width(win) < 780
-                let state = "$page $compact $narrow $tiny ${preference(panel,"titlebar")} ${Gtk.active(sidebar)} ${Gtk.active(deviceInfo)} ${choice(menu.themes)}"
+                // On small windows the device list slides over the page. It
+                // starts closed there and returns to its former state after.
+                if tiny != overlaid && !compact {
+                    overlaid = tiny
+                    if tiny {
+                        beside = Gtk.active(sidebar) != 0
+                        Gtk.set(sidebar,0)
+                    } else { Gtk.set(sidebar,if beside { 1 } else { 0 }) }
+                }
+                // A click beside the list closes it without the button.
+                if sliding && !compact && Gtk.splitShown(root) == 0 { Gtk.set(sidebar,0) }
+                let state = "$page $compact $narrow $tiny ${preference(panel,"titlebar")} ${Gtk.active(sidebar)} ${Gtk.active(deviceInfo)} ${choice(menu.themes)} ${Gtk.active(p.edit)}"
                 let changed = state != previous
                 if changed {
                     let schemes:Vec<i32> = [0,1,4]
                     Gtk.theme(Gtk.manager(),schemes[choice(menu.themes)])
                     visible(body,!compact)
-                    let sideShown = compact || (page == 0 && Gtk.active(sidebar) != 0 && !tiny)
-                    visible(p.sidebar,sideShown)
+                    let sideShown = compact || (page == 0 && Gtk.active(sidebar) != 0)
+                    sliding = tiny && !compact && sideShown
+                    // Handles and switches need more room.
+                    let editing = Gtk.active(p.edit) != 0
+                    Gtk.splitMax(root,if compact { 10000.0 } else if editing { 350.0 } else { 290.0 })
+                    Gtk.splitMin(root,if editing && !compact { 350.0 } else { 272.0 })
+                    Gtk.splitFraction(root,if compact { 1.0 } else { 0.25 })
+                    Gtk.splitCollapse(root,if tiny && !compact { 1 } else { 0 })
+                    Gtk.splitShow(root,if sideShown { 1 } else { 0 })
                     let frame = titleBar(preference(panel,"titlebar"),around)
                     applyTitleBar(win,frame)
-                    placeButtons(p.sideBar,bar,places(sideShown,compact,frame))
+                    placeButtons(p.sideBar,bar,places(sideShown && !sliding,compact,frame))
                     visible(p.infoBox,Gtk.active(deviceInfo) != 0 && !narrow)
-                    visible(p.detail,page == 0)
-                    visible(tasksView.pane,page == 1)
-                    visible(svcView.pane,page == 2)
-                    visible(sidebar,page == 0 && !tiny)
+                    visible(sidebar,page == 0)
                     visible(deviceInfo,page == 0 && !narrow)
                     visible(find,page != 0)
                     visible(p.expandWindow,compact)
                     visible(p.edit,!compact)
-                    // Narrow windows keep the tab icons and drop their titles.
-                    for w in tabs { visible(Gtk.next(Gtk.first(Gtk.first(w))),!narrow) }
-                    for w in [tasksView.top,svcView.top] { Gtk.orient(w,if narrow { 1 } else { 0 }) }
-                    Gtk.size(win,if compact { 290 } else { 640 },420)
+                    // Narrow windows move the tabs to the bottom.
+                    Gtk.switcherBarShow(lowerTabs,if narrow { 1 } else { 0 })
+                    if narrow != tasksView.tight {
+                        tightenTable(mut tasksView,narrow)
+                        tightenTable(mut svcView,narrow)
+                    }
+                    Gtk.size(win,if compact { 290 } else { 400 },420)
                     if compact { Gtk.set(p.edit,0) }
                     Gtk.expand(p.sidebar,if compact { 1 } else { 0 })
                     if compact != small {
                         Gtk.resize(win,if compact { 300 } else { width.to_i32() },if compact { 640 } else { height.to_i32() })
                         small = compact
                     }
+                    // Shortcuts leave the focus on the tab that was open before.
+                    if code >= 5 && code <= 7 { let _ = Gtk.focus(if page == 0 { p.list } else if page == 1 { tasksView.view } else { svcView.view }) }
                     previous = state.clone()
                 }
                 let settings = "${serializePanel(panel)}theme=${choice(menu.themes)}\n"
@@ -354,6 +403,12 @@ priv fn desktop(mut s:Sample,proc:u64,nv:u64) needs { Nv,std.Unsafe,std.tasks.Ta
                 }
                 let edited = editDevice(mut p,s,panel)
                 if due {
+                    if renew {
+                        closeTraffic(s.nethogs)
+                        s.nethogs = startTraffic()
+                        s.partial = ""
+                        renew = false
+                    }
                     s.graphics = nvRead(nv)
                     if samples.try_send(s.clone()) is .Ok(_) { sampling = true }
                     force = false
@@ -366,7 +421,9 @@ priv fn desktop(mut s:Sample,proc:u64,nv:u64) needs { Nv,std.Unsafe,std.tasks.Ta
                     fresh = true
                     recordUsage(mut log,s,panel,toasts)
                 }
+                if page == 0 && Gtk.active(find) != 0 { Gtk.set(find,0) }
                 if compact || page == 0 {
+                    Gtk.stackShow(heading,if narrow { blank } else { nav })
                     if fresh || changed || edited { paintDevices(mut p,s,panel) }
                     if code >= 19 && code <= 26 {
                         let kind = deviceNames()[code-19].clone()
@@ -414,7 +471,7 @@ priv fn desktop(mut s:Sample,proc:u64,nv:u64) needs { Nv,std.Unsafe,std.tasks.Ta
                     }
                 } else if page == 2 {
                     let arranged = tableControls(mut svcView,code)
-                    searchControls(svcView,find,code)
+                    searchControls(svcView,find,code,heading,if narrow { blank } else { nav })
                     let key = "s ${filterMask(svcView)} ${Gtk.checked(svcView.treeMode)} ${query(svcView)}"
                     if units.len() == 0 { updateServices(mut svcView,units,s) }
                     if !listing && (changed || (fresh && diff(now,lastUnits) >= 4000)) {
@@ -446,7 +503,7 @@ priv fn desktop(mut s:Sample,proc:u64,nv:u64) needs { Nv,std.Unsafe,std.tasks.Ta
                     }
                 } else {
                     let arranged = tableControls(mut tasksView,code)
-                    searchControls(tasksView,find,code)
+                    searchControls(tasksView,find,code,heading,if narrow { blank } else { nav })
                     let key = "$page ${Gtk.checked(tasksView.treeMode)} ${query(tasksView)}"
                     if fresh || changed { columnTotals(tasksView,s) }
                     if fresh || changed || arranged || key != previousTable {
@@ -473,13 +530,15 @@ priv fn desktop(mut s:Sample,proc:u64,nv:u64) needs { Nv,std.Unsafe,std.tasks.Ta
     std.sync.Channel.release(move analyses)
     std.sync.Channel.release(move analysed)
     stopUsage(mut log)
+    stopSetup(mut onboarding)
     if dir != "" {
         let defaultW:i32 = 0
         let defaultH:i32 = 0
         Gtk.dimensions(win,mut defaultW,mut defaultH)
-        let w = if small || Gtk.maximized(win)!=0 { width } else { std.num.max(640,defaultW).to_u64() }
+        let w = if small || Gtk.maximized(win)!=0 { width } else { std.num.max(400,defaultW).to_u64() }
         let h = if small || Gtk.maximized(win)!=0 { height } else { std.num.max(400,defaultH).to_u64() }
-        let data = "${serializePanel(panel)}theme=${choice(menu.themes)}\ntasksLayout=${saveTable(tasksView)}\nservicesLayout=${saveTable(svcView)}\nwidth=$w\nheight=$h\nmaximized=${Gtk.maximized(win)}\ntab=${choice(tabs)}\nsidebar=${Gtk.active(sidebar)}\ninfo=${Gtk.active(deviceInfo)}\nselected=${p.key}\ndevices=${std.text.join(p.order,"|")}\nhidden=${std.text.join(p.hidden,"|")}\nforced=${std.text.join(p.forced,"|")}\n"
+        let side = if overlaid { if beside { "1" } else { "0" } } else { "${Gtk.active(sidebar)}" }
+        let data = "${serializePanel(panel)}theme=${choice(menu.themes)}\ntasksLayout=${saveTable(tasksView)}\nservicesLayout=${saveTable(svcView)}\nwidth=$w\nheight=$h\nmaximized=${Gtk.maximized(win)}\ntab=${shownPage(views,panes)}\nsidebar=$side\ninfo=${Gtk.active(deviceInfo)}\nselected=${p.key}\ndevices=${std.text.join(p.order,"|")}\nhidden=${std.text.join(p.hidden,"|")}\nforced=${std.text.join(p.forced,"|")}\n"
         std.sys.Fs.make_dir_all(dir) ?? ()
         std.sys.write_text("$dir/display",data) ?? ()
     }
@@ -491,17 +550,22 @@ priv fn desktop(mut s:Sample,proc:u64,nv:u64) needs { Nv,std.Unsafe,std.tasks.Ta
     Gtk.destroy(win)
 }
 
-// Search opens from the header or Ctrl+F and closes with Escape.
-priv fn searchControls(t:Table,find:u64,code:u64) needs { Gtk } {
+priv fn shownPage(views:u64,panes:[u64]) -> u64 needs { Gtk } {
+    let now = Gtk.viewShown(views)
+    for i in 0..panes.len() { if panes[i] == now { return i } }
+    0
+}
+
+// Search opens from the header or Ctrl+F and closes with Escape. Its entry
+// takes the place of the tabs, one for each table.
+priv fn searchControls(t:Table,find:u64,code:u64,heading:u64,tabs:u64) needs { Gtk } {
     if code == 12 { Gtk.set(find,1) }
     if pop(t.search) { Gtk.set(find,0) }
     let on = Gtk.active(find) != 0
-    if on == (Gtk.visible(t.search) != 0) {
-        if code == 12 { let _ = Gtk.focus(t.search) }
-        return
-    }
-    visible(t.search,on)
-    if on { let _ = Gtk.focus(t.search) } else { Gtk.setQuery(t.search,c"") }
+    let was = Gtk.mapped(t.search) != 0
+    Gtk.stackShow(heading,if on { t.search } else { tabs })
+    if on && (code == 12 || !was) { let _ = Gtk.focus(t.search) }
+    if !on && query(t) != "" { Gtk.setQuery(t.search,c"") }
 }
 
 pub fn main() {
@@ -510,15 +574,15 @@ pub fn main() {
         let nv = nvOpen()
         defer nvClose(nv)
         s.graphics = nvRead(nv)
-        let proc = startTraffic()
-        defer closeTraffic(proc)
-        refresh(mut s,proc)
+        s.nethogs = startTraffic()
+        defer closeTraffic(s.nethogs)
+        refresh(mut s)
         if std.os.args().contains("--snapshot") {
             Gtk.sleep(500000)
             s.graphics = nvRead(nv)
             std.sys.Stdio.eprintln("NVTOP    ${s.graphics.names.len()} devices    ${s.graphics.tasks.len()} GPU processes")
-            refresh(mut s,proc)
+            refresh(mut s)
             snapshot(s)
-        } else { desktop(mut s,proc,nv) }
+        } else { desktop(mut s,nv) }
     }
 }

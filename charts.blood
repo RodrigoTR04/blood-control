@@ -27,9 +27,9 @@ priv fn ordinate(v:u64,limit:u64,h:u64) -> f32 {
 }
 
 priv fn stroke(canvas:u64,path:u64,color:Color,dash:bool) needs { Gtk } {
-    let pen = Gtk.pen(1.25)
+    let pen = Gtk.pen(1.0)
     if dash {
-        let pattern:[f32;2] = [5.0,4.0]
+        let pattern:[f32;2] = [5.0,5.0]
         Gtk.dash(pen,pattern)
     }
     Gtk.stroke(canvas,path,pen,color)
@@ -74,7 +74,7 @@ priv fn trace(canvas:u64,h:Vec<u64>,limit:u64,area:Area,color:str,dashed:bool,op
         Gtk.closePath(shade)
         let filled = Gtk.toPath(shade)
         Gtk.freeBuilder(shade)
-        Gtk.fill(canvas,filled,0,ink(color,0.25))
+        Gtk.fill(canvas,filled,0,ink(color,0.39))
         Gtk.freePath(filled)
     }
     stroke(canvas,line,ink(color,1.0),dashed)
@@ -82,19 +82,43 @@ priv fn trace(canvas:u64,h:Vec<u64>,limit:u64,area:Area,color:str,dashed:bool,op
     Gtk.freeBuilder(path)
 }
 
+// Lines about 60 pixels apart, and an even number of rows so that one marks
+// the middle.
+priv fn gridColumns(w:u64) -> u64 { std.num.max(1,(w+30)/60) }
+priv fn gridRows(h:u64) -> u64 { std.num.max(1,(h+50)/100)*2 }
+
+// How far the vertical lines have moved, as a share of their distance. They
+// travel to the left together with the samples.
+priv fn gridOffset(opt:Options,columns:u64,phase:u64) -> f64 {
+    let span = std.num.max(opt.points,2)-1
+    let moved = opt.ticks%span*columns*1000
+    let ahead = std.num.min(phase,1000)*columns
+    let period = span*1000
+    ((period*columns+ahead-moved)%period).to_f64()/period.to_f64()
+}
+
+test "the grid moves with the samples" {
+    let opt = Options { points:61,ticks:7 }
+    let before = gridOffset(opt,6,0)
+    opt.ticks = 8
+    assert gridOffset(opt,6,1000) == before
+    assert gridOffset(opt,6,0) < before
+    assert gridOffset(Options {},9,0) == 0.0
+    assert gridRows(400) == 8 && gridRows(40) == 2 && gridColumns(20) == 1
+}
+
 // Positive values rise from the middle, negative ones fall from it.
 priv fn plot(canvas:u64,x:u64,y:u64,w:u64,h:u64,m:Meter,series:Vec<u64>,secondary:Vec<u64>,mini:bool,phase:u64) needs { Gtk,std.mem.Arena } {
     let bounds = Area {x:x.to_f32(),y:y.to_f32(),width:w.to_f32(),height:h.to_f32()}
-    let radius:f32 = if h < 90 && !mini { 5.0 } else { 8.0 }
+    let radius:f32 = 7.0
     Gtk.clipRounded(canvas,rounded(bounds,radius))
-    Gtk.rect(canvas,ink(m.color,0.06),bounds)
     if !mini {
-        let rows:u64 = if m.centered { 4 } else { 5 }
-        for i in 1..5 {
-            let grid = ink(m.color,0.18)
-            Gtk.rect(canvas,grid,Area { x:(x+w*i/5).to_f32(),y:bounds.y,width:1.0,height:bounds.height })
-            Gtk.rect(canvas,grid,Area { x:bounds.x,y:(y+h*std.num.min(i,rows-1)/rows).to_f32(),width:bounds.width,height:1.0 })
-        }
+        let grid = ink(m.color,0.2)
+        let rows = gridRows(h)
+        for i in 1..rows { Gtk.rect(canvas,grid,Area { x:bounds.x,y:(y+h*i/rows).to_f32(),width:bounds.width,height:1.0 }) }
+        let columns = gridColumns(w)
+        let offset = gridOffset(m.options,columns,phase)
+        for i in 0..columns { Gtk.rect(canvas,grid,Area { x:bounds.x+((i.to_f64()+offset)*w.to_f64()/columns.to_f64()).to_f32(),y:bounds.y,width:1.0,height:bounds.height }) }
     }
     if !mini && m.key=="ram" {
         trace(canvas,m.channels.lookup("Standby") ?? [],100,bounds,"#62a0ea",false,m.options,phase,true,false)
@@ -123,7 +147,7 @@ priv fn plot(canvas:u64,x:u64,y:u64,w:u64,h:u64,m:Meter,series:Vec<u64>,secondar
     let frame = Gtk.path()
     Gtk.addRounded(frame,rounded(bounds,radius))
     let outline = Gtk.toPath(frame)
-    stroke(canvas,outline,ink(m.color,0.85),false)
+    stroke(canvas,outline,ink(m.color,1.0),false)
     Gtk.freePath(outline)
     Gtk.freeBuilder(frame)
 }
@@ -133,17 +157,24 @@ priv fn draw(pic:u64,m:Meter,split:bool,mini:bool,phase:u64) needs { Gtk,std.mem
     let h:u64 = if mini { 58 } else { std.num.max(Gtk.height(pic),36).to_u64() }
     let canvas = Gtk.snapshot()
     if m.key == "composition" {
-        let colors = ["#3584e4","#e66100","#62a0ea","#9a9996"]
+        let shades:Vec<f32> = [0.35,0.25,0.12,0.0]
         let total:u64 = 0
         for v in m.composition { total += v }
         let x:f32 = 0.0
-        Gtk.clipRounded(canvas,rounded(Area {x:0.0,y:0.0,width:w.to_f32(),height:h.to_f32()},8.0))
+        Gtk.clipRounded(canvas,rounded(Area {x:0.0,y:0.0,width:w.to_f32(),height:h.to_f32()},7.0))
         for i in 0..m.composition.len() {
             let width = m.composition[i].to_f32()*w.to_f32()/std.num.max(total,1).to_f32()
-            Gtk.rect(canvas,ink(colors[i],0.8),Area {x:x,y:0.0,width:width,height:h.to_f32()})
+            Gtk.rect(canvas,ink(m.color,shades[std.num.min(i,3)]),Area {x:x,y:0.0,width:width,height:h.to_f32()})
             x += width
+            if i+1 < m.composition.len() { Gtk.rect(canvas,ink(m.color,1.0),Area {x:x,y:0.0,width:1.0,height:h.to_f32()}) }
         }
         Gtk.popClip(canvas)
+        let frame = Gtk.path()
+        Gtk.addRounded(frame,rounded(Area {x:0.5,y:0.5,width:w.to_f32()-1.0,height:h.to_f32()-1.0},7.0))
+        let outline = Gtk.toPath(frame)
+        stroke(canvas,outline,ink(m.color,1.0),false)
+        Gtk.freePath(outline)
+        Gtk.freeBuilder(frame)
     } else if split && m.cores.len() > 0 {
         let cols:u64 = 1
         while cols*cols < m.cores.len() { cols += 1 }

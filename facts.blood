@@ -94,6 +94,7 @@ priv fn buildFacts(mut f:Facts,entries:Vec<Fact>) needs { Gtk,std.mem.Arena } {
             let cell = Gtk.box_new(1,1)
             let name = label(e.key,"fact-key")
             Gtk.ellipsis(name,3)
+            if e.key.len() > 16 { Gtk.tip(name,translated(e.key)) }
             Gtk.add(cell,name)
             slot = valueLabel("fact-value")
             Gtk.add(cell,slot)
@@ -165,7 +166,7 @@ priv fn buildFacts(mut f:Facts,entries:Vec<Fact>) needs { Gtk,std.mem.Arena } {
             if list == 0 {
                 list = Gtk.grid()
                 Gtk.gridGap(list,12)
-                Gtk.gridRows(list,6)
+                Gtk.gridRows(list,5)
                 Gtk.add(f.root,list)
                 details = 0
             }

@@ -3,6 +3,8 @@ namespace control
 @derive(Copy)
 priv struct Tile {
     root:u64
+    handle:u64
+    toggle:u64
     pic:u64
     title:u64
     subtitle:u64
@@ -38,12 +40,12 @@ priv struct Performance {
     expandWindow:u64
     edit:u64
     controls:u64
+    bulk:u64
     actions:Vec<u64>
     order:Vec<str> = []
     hidden:Vec<str> = []
     forced:Vec<str> = []
     editing:bool = false
-    concealing:bool = true
     shown:Vec<u64> = []
     key:str = ""
     list:u64
@@ -96,7 +98,6 @@ priv fn deviceNames() -> Vec<str> { ["CPU","Memory","Disk","Network","GPU","NPU"
 priv fn performance() -> Performance needs { Gtk,std.mem.Arena } {
     let sidebar = Gtk.shell()
     Gtk.style(sidebar,c"side")
-    Gtk.size(sidebar,272,-1)
     let sideBar = Gtk.bar()
     Gtk.center(sideBar,Gtk.winTitle(translated("Devices"),c""))
     let expandWindow = iconButton("view-restore-symbolic","Leave Summary View")
@@ -104,6 +105,14 @@ priv fn performance() -> Performance needs { Gtk,std.mem.Arena } {
     let edit = iconToggle("mc-edit-symbolic","Edit Sidebar")
     Gtk.end(sideBar,edit)
     Gtk.shellTop(sidebar,sideBar)
+    let actions:Vec<u64> = []
+    let bulk = Gtk.box_new(0,0)
+    for pair in [["mc-list-enable-all-symbolic","Enable All"],["mc-list-disable-all-symbolic","Disable All"],["mc-arrow-circular-top-right-symbolic","Reset to Default"]] {
+        let w = iconButton(pair[0],pair[1])
+        Gtk.add(bulk,w)
+        actions.push(w)
+    }
+    Gtk.start(sideBar,bulk)
     let list = Gtk.list()
     Gtk.style(list,c"navigation-sidebar")
     trackDrag(list)
@@ -111,9 +120,8 @@ priv fn performance() -> Performance needs { Gtk,std.mem.Arena } {
     let controls = Gtk.box_new(0,6)
     Gtk.style(controls,c"toolbar")
     Gtk.halign(controls,3)
-    let actions:Vec<u64> = []
-    for pair in [["go-up-symbolic","Move Up"],["go-down-symbolic","Move Down"],["view-conceal-symbolic","Hide"],["mc-list-enable-all-symbolic","Enable All"],["mc-list-disable-all-symbolic","Disable All"],["mc-arrow-circular-top-right-symbolic","Reset to Default"]] {
-        let w = iconButton(pair[0],pair[1])
+    for pair in [["go-up-symbolic","Move Up"],["go-down-symbolic","Move Down"]] {
+        let w = button(pair[0],pair[1])
         Gtk.add(controls,w)
         actions.push(w)
     }
@@ -126,8 +134,10 @@ priv fn performance() -> Performance needs { Gtk,std.mem.Arena } {
     let title = label("","title-1")
     let model = label("","title-3")
     Gtk.expand(model,1)
+    Gtk.marginStart(model,12)
     Gtk.align(model,1.0)
-    Gtk.ellipsis(model,3)
+    Gtk.ellipsis(model,2)
+    Gtk.ellipsis(title,2)
     Gtk.add(top,title)
     Gtk.add(top,model)
     let split = iconToggle("view-grid-symbolic","Logical CPUs")
@@ -140,10 +150,10 @@ priv fn performance() -> Performance needs { Gtk,std.mem.Arena } {
         Gtk.valign(w,3)
         Gtk.add(top,w)
     }
-    Gtk.add(detail,top)
     let content = Gtk.box_new(0,18)
     let plots = Gtk.box_new(1,10)
     Gtk.expand(plots,1)
+    Gtk.add(plots,top)
     let main = plotBox(plots)
     let middle = plotBox(plots)
     let bottom = plotBox(plots)
@@ -151,7 +161,9 @@ priv fn performance() -> Performance needs { Gtk,std.mem.Arena } {
     let info = facts(false)
     let infoBox = scrolled(info.root)
     Gtk.expand(infoBox,0)
-    Gtk.size(infoBox,236,-1)
+    Gtk.size(infoBox,270,-1)
+    // Level with the first graph.
+    Gtk.marginTop(infoBox,63)
     Gtk.add(content,infoBox)
     Gtk.grow(content,1)
     Gtk.add(detail,content)
@@ -178,7 +190,7 @@ priv fn performance() -> Performance needs { Gtk,std.mem.Arena } {
     Gtk.add(popup.menu,Gtk.separator(0))
     let names = deviceNames()
     for i in 0..names.len() { menu.push(menuItem(popup.menu,names[i],"F${i+1}")) }
-    Performance { choices:move choices,headings:move headings,popup:popup,menu:move menu,sidebar:sidebar,sideBar:sideBar,expandWindow:expandWindow,edit:edit,controls:controls,actions:move actions,list:list,detail:detail,title:title,model:model,info:move info,infoBox:infoBox,main:main,middle:middle,bottom:bottom,split:split,disk:disk,networkSettings:networkSettings,eject:eject,copy:copy }
+    Performance { choices:move choices,headings:move headings,popup:popup,menu:move menu,sidebar:sidebar,sideBar:sideBar,expandWindow:expandWindow,edit:edit,controls:controls,bulk:bulk,actions:move actions,list:list,detail:detail,title:title,model:model,info:move info,infoBox:infoBox,main:main,middle:middle,bottom:bottom,split:split,disk:disk,networkSettings:networkSettings,eject:eject,copy:copy }
 }
 
 priv fn graphMenu(menu:u64,mut headings:Vec<GraphChoice>,mut choices:Vec<GraphChoice>,kind:str,key:str,title:str,names:[str]) needs { Gtk,std.mem.Arena } {
@@ -222,8 +234,13 @@ priv fn graphChoices(p:Performance,m:Meter,panel:Panel) needs { Gtk } {
 
 priv fn tile(list:u64) -> Tile needs { Gtk,std.mem.Arena } {
     let row = Gtk.box_new(0,10)
+    let handle = Gtk.image()
+    Gtk.setName(handle,c"mc-list-drag-handle-symbolic")
+    Gtk.tip(handle,translated("Drag to reorder"))
+    Gtk.cursor(handle,c"grab")
+    Gtk.add(row,handle)
     let pic = Gtk.picture()
-    Gtk.size(pic,80,58)
+    Gtk.size(pic,80,54)
     Gtk.valign(pic,3)
     Gtk.add(row,pic)
     let text = Gtk.box_new(1,2)
@@ -237,8 +254,12 @@ priv fn tile(list:u64) -> Tile needs { Gtk,std.mem.Arena } {
         Gtk.add(text,w)
     }
     Gtk.add(row,text)
+    let toggle = Gtk.switchNew()
+    Gtk.valign(toggle,3)
+    Gtk.tip(toggle,translated("Show"))
+    Gtk.add(row,toggle)
     Gtk.append(list,row)
-    Tile { root:row,pic:pic,title:title,subtitle:subtitle,label:val }
+    Tile { root:row,handle:handle,toggle:toggle,pic:pic,title:title,subtitle:subtitle,label:val }
 }
 
 priv fn meterKind(m:Meter) -> str { if m.kind == "Battery" { "Battery" } else { at(m.title.split(" · "),0) } }
@@ -277,25 +298,38 @@ priv fn exceptKey(entries:Vec<str>,key:str) -> Vec<str> {
 priv fn editDevice(mut p:Performance,s:Sample,panel:Panel) -> bool needs { Gtk,std.mem.Arena } {
     let editing = Gtk.active(p.edit)!=0
     visible(p.controls,editing)
+    visible(p.bulk,editing)
     if editing != p.editing {
         p.editing = editing
         return true
     }
-    if pop(p.actions[3]) {
+    if pop(p.actions[0]) {
         p.hidden.clear()
         p.forced = [m.key.clone() for m in s.meters if !enabled(m,panel)]
         return true
     }
-    if pop(p.actions[4]) {
+    if pop(p.actions[1]) {
         p.forced.clear()
         p.hidden = [m.key.clone() for m in s.meters]
         return true
     }
-    if pop(p.actions[5]) {
+    if pop(p.actions[2]) {
         p.order.clear()
         p.hidden.clear()
         p.forced.clear()
         return true
+    }
+    if editing {
+        for i in 0..std.num.min(p.tiles.len(),p.shown.len()) {
+            let m = s.meters[p.shown[i]]
+            let on = Gtk.switchOn(p.tiles[i].toggle) != 0
+            if on == shownDevice(p,m,panel) { continue }
+            p.hidden = exceptKey(p.hidden,m.key)
+            p.forced = exceptKey(p.forced,m.key)
+            if !on && enabled(m,panel) { p.hidden.push(m.key.clone()) }
+            if on && !enabled(m,panel) { p.forced.push(m.key.clone()) }
+            return true
+        }
     }
     let pos = selected(p.list)
     if pos >= p.shown.len() { return false }
@@ -315,25 +349,11 @@ priv fn editDevice(mut p:Performance,s:Sample,panel:Panel) -> bool needs { Gtk,s
         p.key = moved.clone()
         return true
     }
-    let m = s.meters[p.shown[pos]]
-    let shown = shownDevice(p,m,panel)
-    if shown != p.concealing {
-        p.concealing = shown
-        Gtk.icon(p.actions[2],if shown { c"view-conceal-symbolic" } else { c"view-reveal-symbolic" })
-        Gtk.tip(p.actions[2],translated(if shown { "Hide" } else { "Show" }))
-    }
     if editing {
-        Gtk.sensitive(p.actions[0],if pos > 0 { 1 } else { 0 })
-        Gtk.sensitive(p.actions[1],if pos+1 < p.shown.len() { 1 } else { 0 })
+        Gtk.sensitive(p.actions[3],if pos > 0 { 1 } else { 0 })
+        Gtk.sensitive(p.actions[4],if pos+1 < p.shown.len() { 1 } else { 0 })
     }
-    if pop(p.actions[2]) {
-        p.hidden = exceptKey(p.hidden,m.key)
-        p.forced = exceptKey(p.forced,m.key)
-        if shown && enabled(m,panel) { p.hidden.push(m.key.clone()) }
-        if !shown && !enabled(m,panel) { p.forced.push(m.key.clone()) }
-        return true
-    }
-    let dest = if pop(p.actions[0]) { diff(pos,1) } else if pop(p.actions[1]) { std.num.min(pos+1,p.shown.len()-1) } else { pos }
+    let dest = if pop(p.actions[3]) { diff(pos,1) } else if pop(p.actions[4]) { std.num.min(pos+1,p.shown.len()-1) } else { pos }
     if dest == pos { return false }
     let a = s.meters[p.shown[pos]].key.clone()
     let b = s.meters[p.shown[dest]].key.clone()
@@ -347,7 +367,7 @@ priv fn paintDevices(mut p:Performance,s:Sample,panel:Panel) needs { Gtk,std.mem
     arrange(mut p,s,panel)
     while p.tiles.len() > p.shown.len() {
         Gtk.remove(p.list,Gtk.row(p.list,p.shown.len().to_i32()))
-        let _ = p.tiles.pop() ?? Tile {root:0,pic:0,title:0,subtitle:0,label:0}
+        let _ = p.tiles.pop() ?? Tile {root:0,handle:0,toggle:0,pic:0,title:0,subtitle:0,label:0}
     }
     let pick:u64 = 0
     for i in 0..p.shown.len() {
@@ -355,7 +375,11 @@ priv fn paintDevices(mut p:Performance,s:Sample,panel:Panel) needs { Gtk,std.mem
         let t = p.tiles[i]
         let m = s.meters[p.shown[i]]
         if m.key == p.key { pick = i }
-        Gtk.opacity(t.root,if shownDevice(p,m,panel) { 1.0 } else { 0.45 })
+        let on = shownDevice(p,m,panel)
+        Gtk.opacity(t.pic,if on { 1.0 } else { 0.45 })
+        visible(t.handle,p.editing)
+        visible(t.toggle,p.editing)
+        if (Gtk.switchOn(t.toggle) != 0) != on { Gtk.setSwitchOn(t.toggle,if on { 1 } else { 0 }) }
         Gtk.text(t.title,if m.key.starts_with("disk-") { cstr(m.kind) } else { cstr(localTitle(m.title)) })
         Gtk.text(t.subtitle,cstr(m.subtitle))
         Gtk.text(t.label,cstr(m.label))
@@ -441,6 +465,7 @@ priv fn additional(m:Meter,slot:u64,plot:Plot,phase:u64,over:str) needs { Gtk,st
         else if m.week.len() > 0 {
             name = "Battery Charge over past week"
             past = true
+            aux.options.ticks = 0
             aux.graph = m.week.clone()
             aux.options.points = 169
         }
@@ -452,6 +477,7 @@ priv fn additional(m:Meter,slot:u64,plot:Plot,phase:u64,over:str) needs { Gtk,st
             name = "Memory composition"
             past = true
             aux.key = "composition"
+            aux.color = m.color.clone()
             aux.composition = m.composition.clone()
         }
     } else if m.key == "cpu" {
@@ -511,6 +537,7 @@ priv fn additional(m:Meter,slot:u64,plot:Plot,phase:u64,over:str) needs { Gtk,st
 priv fn paintDetail(mut p:Performance,s:Sample,interval:u64,phase:u64) needs { Gtk,std.mem.Arena } {
     p.current = p.shown.get_cloned(selected(p.list)) ?? 0
     let m = s.meters[p.current].clone()
+    m.options.ticks = s.ticks
     p.key = m.key.clone()
     Gtk.text(p.title,cstr(localTitle(m.title)))
     Gtk.text(p.model,cstr(m.model))

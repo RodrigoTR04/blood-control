@@ -18,6 +18,8 @@ priv fn units(bytes:u64,mode:u64) -> str {
 
 priv struct Options {
     points:u64 = 60
+    // Samples taken so far, which the grid of a graph moves along with.
+    ticks:u64 = 0
     mem:u64 = 0
     disk:u64 = 0
     network:u64 = 3

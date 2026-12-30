@@ -36,7 +36,7 @@ priv struct UsageView {
 
 priv fn usageBuckets() -> u64 { 120 }
 priv fn usageMetrics() -> Vec<str> { ["CPU","Memory","Drive","Network","GPU","GPU Memory"] }
-priv fn usageColors() -> Vec<str> { ["#3584e4","#62a0ea","#26a269","#c061cb","#e6614b","#e6614b"] }
+priv fn usageColors() -> Vec<str> { ["#1c71d8","#62a0ea","#26a269","#dc8add","#f66151","#f66151"] }
 priv fn usageSpans() -> Vec<u64> { [3600,21600,86400,604800,2592000] }
 
 priv fn usageValue(x:u64,metric:u64,opt:Options) -> str {

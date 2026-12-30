@@ -40,6 +40,43 @@ priv extern service Gtk {
     fn first(w:u64) -> u64 = "gtk_widget_get_first_child"
     fn next(w:u64) -> u64 = "gtk_widget_get_next_sibling"
     fn boxRemove(b:u64,w:u64) = "gtk_box_remove"
+    fn direction(w:u64,d:i32) = "gtk_widget_set_direction"
+    fn justify(w:u64,mode:i32) = "gtk_label_set_justify"
+    fn splitButton() -> u64 = "adw_split_button_new"
+    fn splitChild(w:u64,c:u64) = "adw_split_button_set_child"
+    fn splitPopover(w:u64,p:u64) = "adw_split_button_set_popover"
+    fn splitTip(w:u64,t:std.ffi.CStr) = "adw_split_button_set_dropdown_tooltip"
+    fn viewStack() -> u64 = "adw_view_stack_new"
+    fn viewAdd(s:u64,child:u64,name:std.ffi.CStr,title:std.ffi.CStr,icon:std.ffi.CStr) -> u64 = "adw_view_stack_add_titled_with_icon"
+    fn viewShown(s:u64) -> u64 = "adw_view_stack_get_visible_child"
+    fn viewShow(s:u64,child:u64) = "adw_view_stack_set_visible_child"
+    fn switcher() -> u64 = "adw_view_switcher_new"
+    fn switcherStack(w:u64,s:u64) = "adw_view_switcher_set_stack"
+    fn switcherPolicy(w:u64,policy:i32) = "adw_view_switcher_set_policy"
+    fn switcherBar() -> u64 = "adw_view_switcher_bar_new"
+    fn switcherBarStack(w:u64,s:u64) = "adw_view_switcher_bar_set_stack"
+    fn switcherBarShow(w:u64,on:i32) = "adw_view_switcher_bar_set_reveal"
+    fn stack() -> u64 = "gtk_stack_new"
+    fn stackAdd(s:u64,child:u64) -> u64 = "gtk_stack_add_child"
+    fn stackShow(s:u64,child:u64) = "gtk_stack_set_visible_child"
+    fn stackFade(s:u64,kind:i32) = "gtk_stack_set_transition_type"
+    fn stackEven(s:u64,on:i32) = "gtk_stack_set_hhomogeneous"
+    fn splitView() -> u64 = "adw_overlay_split_view_new"
+    fn splitSidebar(v:u64,w:u64) = "adw_overlay_split_view_set_sidebar"
+    fn splitContent(v:u64,w:u64) = "adw_overlay_split_view_set_content"
+    fn splitCollapse(v:u64,on:i32) = "adw_overlay_split_view_set_collapsed"
+    fn splitShow(v:u64,on:i32) = "adw_overlay_split_view_set_show_sidebar"
+    fn splitShown(v:u64) -> i32 = "adw_overlay_split_view_get_show_sidebar"
+    fn splitMin(v:u64,x:f64) = "adw_overlay_split_view_set_min_sidebar_width"
+    fn splitMax(v:u64,x:f64) = "adw_overlay_split_view_set_max_sidebar_width"
+    fn splitFraction(v:u64,x:f64) = "adw_overlay_split_view_set_sidebar_width_fraction"
+    fn switchNew() -> u64 = "gtk_switch_new"
+    fn switchOn(w:u64) -> i32 = "gtk_switch_get_active"
+    fn setSwitchOn(w:u64,on:i32) = "gtk_switch_set_active"
+    fn cursor(w:u64,name:std.ffi.CStr) = "gtk_widget_set_cursor_from_name"
+    fn marginTop(w:u64,n:i32) = "gtk_widget_set_margin_top"
+    fn boxEven(w:u64,on:i32) = "gtk_box_set_homogeneous"
+    fn spinner() -> u64 = "adw_spinner_new"
     fn halign(w:u64,a:i32) = "gtk_widget_set_halign"
     fn valign(w:u64,a:i32) = "gtk_widget_set_valign"
     fn marginStart(w:u64,n:i32) = "gtk_widget_set_margin_start"
@@ -359,6 +396,12 @@ priv fn caption(icon:str,title:str) -> u64 needs { Gtk,std.mem.Arena } {
     content
 }
 
+// Leaves only the icon of a captioned button, named by its tooltip.
+priv fn tighten(w:u64,title:str,on:bool) needs { Gtk,std.mem.Arena } {
+    visible(Gtk.next(Gtk.first(Gtk.first(w))),!on)
+    Gtk.tip(w,if on { translated(title) } else { c"" })
+}
+
 priv fn button(icon:str,title:str) -> u64 needs { Gtk,std.mem.Arena } {
     let w = Gtk.button_new()
     Gtk.buttonChild(w,caption(icon,title))
@@ -476,7 +519,10 @@ priv fn toast(area:u64,text:str) needs { Gtk,std.mem.Arena } {
 }
 
 // A titled dialog whose scrollable content the caller fills.
-priv fn frame(title:str,width:i32,height:i32,content:u64) -> u64 needs { Gtk,std.mem.Arena } {
+priv fn frame(title:str,width:i32,height:i32,content:u64) -> u64 needs { Gtk,std.mem.Arena } { framed(title,width,height,content,0) }
+
+// The same with a row of controls that stays in place below the content.
+priv fn framed(title:str,width:i32,height:i32,content:u64,footer:u64) -> u64 needs { Gtk,std.mem.Arena } {
     let d = Gtk.dialog()
     Gtk.dialogTitle(d,translated(title))
     Gtk.dialogWidth(d,width)
@@ -486,6 +532,7 @@ priv fn frame(title:str,width:i32,height:i32,content:u64) -> u64 needs { Gtk,std
     Gtk.style(content,c"sheet")
     let area = scrolled(content)
     Gtk.shellContent(view,area)
+    if footer != 0 { Gtk.shellBottom(view,footer) }
     Gtk.dialogChild(d,view)
     d
 }

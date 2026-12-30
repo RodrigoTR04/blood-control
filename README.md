@@ -36,6 +36,8 @@ Drive, network and battery details come from UDisks, NetworkManager and UPower o
 
 For more readings install NetHogs, iproute2, iw, lsblk, smartctl and vendor tools such as nvidia-smi. Without NetHogs, per-process network usage comes from TCP socket counters and misses UDP and short connections. Access restrictions can hide readings, particularly SMART reports and other users' I/O. The application never invokes sudo.
 
+**Additional Setup** in the main menu, which also opens on the first start, shows which readings are available: CPU temperature, CPU power draw, per-process network usage and fans. **Run Additional Setup** enables what is missing. It runs [a script](vendor/magpie/missioncenter-magpie-setup-linux) through polkit's `pkexec`, so the desktop asks for an administrator password, and new readings appear without a restart. The menu beside the button reverts the setup, shows the script, or copies the command for a terminal, which helps on desktops without a polkit agent. When the script is not installed under `/usr` or `/usr/local`, its text is passed to the root shell instead of its path, so no other program can replace it while the prompt is open.
+
 Service states refresh every four seconds, because listing units is expensive for systemd itself.
 
 ## Usage log
