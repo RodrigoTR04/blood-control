@@ -23,10 +23,11 @@ The snapshot option samples twice and prints a summary, including the running ap
 - **Services** lists user and system services, sockets and mounts from systemd, or OpenRC services, with their processes nested below. The buttons above the table filter by state.
 - Right-click a graph to change what the CPU, memory and GPU pages plot. Drives with SMART support show their attributes through UDisks. If a drive cannot be ejected, a dialog lists the programs that keep it busy.
 - Click a column title to sort. Drag it to reorder. **View** switches the tree and picks columns. Right-click a row for every action, double-click it for details.
-- The title bar follows the desktop. Where the window manager draws title bars, such as on KDE Plasma or Xfce, the window uses its theme and buttons. Elsewhere, such as on GNOME, the buttons sit inside the window in the order set there. Preferences, General, Title Bar overrides this.
 - **Summary View** in the main menu shrinks the window to the device list. Hold Ctrl to pause updates. The menu lists the other shortcuts.
 
 Preferences are stored under `$XDG_CONFIG_HOME/blood-control` or `~/.config/blood-control`.
+
+The title bar follows the desktop. Where the window manager draws title bars, such as on KDE Plasma or Xfce, the window uses its theme and buttons. Elsewhere, such as on GNOME, the buttons sit inside the window in the order set there. Preferences, General, Title Bar overrides this.
 
 Actions that stop, pause or disable something ask for confirmation. Process signals use pidfds and a start-time check, and a group that changed while the prompt was open is left alone. System services go through polkit, which may ask for your password. Eject unmounts a removable drive and powers it off through UDisks.
 
