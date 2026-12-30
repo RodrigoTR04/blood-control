@@ -106,10 +106,7 @@ priv fn prefsDialog(d:Desk,mut v:ui.View<Msg>,k:Look) needs { Catalog } {
                     let now = pref(d,c.key)
                     entry(mut v,c.key,n == start,translated(c.title),translated(c.text),k,|mut v| {
                         if c.names.len() > 0 {
-                            v.row("pick",ui.Box { w:.Hug }) { mut v =>
-                                push(mut v,"b","down",translated(c.names[now]),false,.Raised,k,true,.Do("focus"))
-                                v.on_input_masked(ui.InputMask.of(.Down),|move e| .Send(Msg.Menu("pref ${c.key}",e.rect.x,e.rect.y+38.0)))
-                            }
+                            dropButton(mut v,"pick",translated(c.names[now]),"pref ${c.key}",d.menu == "pref ${c.key}",k)
                         } else if c.step > 0 {
                             push(mut v,"less","","−",false,.Raised,k,now > c.low,.Set(c.key.clone(),diff(now,c.step)))
                             v.text_box("n",if c.key == "interval" { decimal(now,1000) } else { "$now" },.Fixed(52.0),.Fixed(20.0),v.style(ui.Style { font:type(13.0,2),color:.Some(k.text),text_align:.Some(.Center) }))
@@ -383,10 +380,8 @@ priv fn setupDialog(d:Desk,mut v:ui.View<Msg>,k:Look) needs { Catalog } {
             if u.running { ui.kit.spinner(mut v,"busy",18.0,k.accent) }
             push(mut v,"close","",translated("Close"),false,.Raised,k,true,.Do("close"))
             push(mut v,"run","lock",translated("Run Additional Setup"),false,.Primary,k,ready && !u.running,.Do("setup-run"))
-            v.row("more",ui.Box { w:.Hug }) { mut v =>
-                push(mut v,"b","down","",false,.Primary,k,ready,.Do("focus"))
-                v.on_input_masked(ui.InputMask.of(.Down),|move e| .Send(Msg.Menu("setup",e.rect.x-200.0,e.rect.y-140.0)))
-            }
+            push(mut v,"more","down","",false,.Primary,k,ready,.Do("focus"))
+            opens(mut v,"setup")
         }
     })
 }
@@ -432,7 +427,7 @@ priv fn usageDialog(d:Desk,mut v:ui.View<Msg>,k:Look) needs { Catalog,std.sys.Fs
         }
         // Results of the previous choice stay readable but step back.
         let current = metric == u.metric && span == usageSpans()[u.range]
-        v.col("content",ui.Box { gap:14.0,style:v.style(ui.Style { opacity:if current { 1.0 } else { 0.4 },animate:true }) }) { mut v =>
+        v.col("content",ui.Box { gap:14.0,style:v.style(ui.Style { opacity:if current { 1.0 } else { 0.4 } }) }) { mut v =>
             let limit = usageLimit(r,metric,memory)
             let text = "*Average\t${usageValue(r.average,metric,o)}\n*Highest\t${usageValue(r.peak,metric,o)}\n*Recorded\t${if r.seconds < 60 { "${r.seconds} s" } else { duration(r.seconds) }}"
             let sum = usageAmount(r.total,metric,o)

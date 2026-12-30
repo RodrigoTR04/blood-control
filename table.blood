@@ -285,10 +285,8 @@ priv fn tablePage(d:Desk,t:Table,mut v:ui.View<Msg>,w:f32,h:f32,k:Look) needs { 
             }
             v.col("tools",ui.Box { w:.Hug,gap:6.0,align:.End }) { mut v =>
                 v.row("a",ui.Box { w:.Hug,gap:6.0 }) { mut v =>
-                    v.row("view",ui.Box { w:.Hug }) { mut v =>
-                        push(mut v,"b","view","",false,.Raised,k,true,.Do("view-menu"))
-                        v.on_input_masked(ui.InputMask.of(.Down),|move e| .Send(Msg.Menu("view",e.rect.x,e.rect.y+38.0)))
-                    }
+                    push(mut v,"view","view","",d.menu == "view",.Raised,k,true,.Do("focus"))
+                    if d.menu == "" { opens(mut v,"view") }
                     push(mut v,"fold",if t.expandAll { "collapse" } else { "expand" },caption(tight,if t.expandAll { "Collapse All" } else { "Expand All" }),false,.Raised,k,t.nested,.Do("fold-all"))
                     if unit || (t.service && !ok) { push(mut v,"start","play",caption(tight,"Start"),false,.Raised,k,unit,.Do("verb Start")) }
                     push(mut v,"stop","stop",caption(tight,"Stop"),false,.Raised,k,ok,.Do("verb Stop"))

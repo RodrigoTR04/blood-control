@@ -72,21 +72,21 @@ priv fn sideList(d:Desk,mut v:ui.View<Msg>,w:f32,k:Look) needs { Catalog } {
     v.col("list",ui.Box { w:.Fixed(w),h:.Fill }) { mut v =>
         v.row("head",ui.Box { h:.Fixed(47.0),align:.Center,gap:4.0,pad:ui.Insets.xy(7.0,0.0) }) { mut v =>
             if d.edit {
-                push(mut v,"all","show-all","",false,.Plain,k,true,.Do("show-all"))
-                push(mut v,"none","hide-all","",false,.Plain,k,true,.Do("hide-all"))
-                push(mut v,"reset","reset","",false,.Plain,k,true,.Do("reset-devices"))
-            } else if d.compact { push(mut v,"leave","restore","",false,.Plain,k,true,.Do("summary")) } else { v.spacer("gap",.Fixed(34.0),.Fixed(1.0)) }
+                tool(mut v,"all","show-all",translated("Enable All"),false,k,true,.Do("show-all"))
+                tool(mut v,"none","hide-all",translated("Disable All"),false,k,true,.Do("hide-all"))
+                tool(mut v,"reset","reset",translated("Reset to Default"),false,k,true,.Do("reset-devices"))
+            } else if d.compact { tool(mut v,"leave","restore",translated("Leave Summary View"),false,k,true,.Do("summary")) } else { v.spacer("gap",.Fixed(34.0),.Fixed(1.0)) }
             v.space()
             say(mut v,"title",translated("Devices"),14.0,3,k.text)
             v.space()
-            if !d.compact { push(mut v,"edit","edit","",d.edit,.Plain,k,true,.Do("edit")) } else { v.spacer("gap2",.Fixed(34.0),.Fixed(1.0)) }
+            if !d.compact { tool(mut v,"edit","edit",translated("Edit Sidebar"),d.edit,k,true,.Do("edit")) } else { v.spacer("gap2",.Fixed(34.0),.Fixed(1.0)) }
         }
         v.scroll("devices",ui.Box { h:.Fill,gap:2.0,pad:ui.Insets { left:6.0,top:0.0,right:6.0,bottom:6.0,specified:true } }) { mut v =>
             for i in 0..d.shown.len() {
                 let m = d.s.meters[d.shown[i]]
                 let on = m.key == d.key
                 let live = shownDevice(d,m)
-                let st = v.style(ui.Style { radius:9.0,pad:ui.Insets.xy(8.0,10.0),bg:if on { .Some(ui.Color.over_srgb(k.side,k.text,0.14)) } else { .None },hover_bg:.Some(ui.Color.over_srgb(k.side,k.text,if on { 0.18 } else { 0.08 })),animate:true })
+                let st = v.style(ui.Style { radius:9.0,pad:ui.Insets.xy(8.0,10.0),bg:if on { .Some(ui.Color.over_srgb(k.side,k.text,0.14)) } else { .None },hover_bg:.Some(ui.Color.over_srgb(k.side,k.text,if on { 0.18 } else { 0.08 })) })
                 v.row(m.key,ui.Box { gap:10.0,align:.Center,style:st }) { mut v =>
                     v.on_click(.Device(i))
                     v.on_right_click(.Device(i))
@@ -352,11 +352,11 @@ priv fn devicePage(d:Desk,mut v:ui.View<Msg>,w:f32,h:f32,k:Look) needs { Catalog
                 say(mut v,"name",deviceTitle(m.title),24.0,3,k.text)
                 v.spacer("s",.Fixed(8.0),.Fixed(1.0))
                 v.text_box("model",m.model,.Fill,.Fixed(25.0),v.style(ui.Style { font:type(17.0,2),color:.Some(k.text),text_align:.Some(.Right) }))
-                if m.key == "cpu" { push(mut v,"grid","grid","",m.options.cpuMode == 1,.Plain,k,true,.Set("cpuMode",if m.options.cpuMode == 1 { 0 } else { 1 })) }
-                if m.key.starts_with("disk-") && m.smart { push(mut v,"smart","info","",false,.Plain,k,!d.working,.Do("smart")) }
-                if m.category != "" { push(mut v,"net","external","",false,.Plain,k,true,.Do("network")) }
-                if m.removableSeq != "" { push(mut v,"eject","eject","",false,.Plain,k,!d.working,.Do("eject")) }
-                push(mut v,"copy","copy","",false,.Plain,k,true,.Do("copy-device"))
+                if m.key == "cpu" { tool(mut v,"grid","grid",translated("Logical CPUs"),m.options.cpuMode == 1,k,true,.Set("cpuMode",if m.options.cpuMode == 1 { 0 } else { 1 })) }
+                if m.key.starts_with("disk-") && m.smart { tool(mut v,"smart","info",translated("Show SMART Data"),false,k,!d.working,.Do("smart")) }
+                if m.category != "" { tool(mut v,"net","external",translated("Network Settings"),false,k,true,.Do("network")) }
+                if m.removableSeq != "" { tool(mut v,"eject","eject",translated("Eject"),false,k,!d.working,.Do("eject")) }
+                tool(mut v,"copy","copy",translated("Copy"),false,k,true,.Do("copy-device"))
             }
             for i in 0..list.len() {
                 let p = list[i]

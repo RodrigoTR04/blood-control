@@ -12,6 +12,11 @@ pub enum Msg {
     DeviceSwitch(str)
     Move(u64,f32)
     Menu(str,f32,f32)
+    Drop(str,Anchor)
+    MenuOver(u64)
+    MenuStep(bool)
+    Tip(str,f32,f32)
+    TipShow(u64)
     Row(u64,u64,f32,f32)
     Fold(u64)
     Wheel(f32,f32)
@@ -67,8 +72,13 @@ priv struct Desk {
     sheet:Sheet = .None
     prefPage:u64 = 0
     menu:str = ""
-    menuX:f32 = 0.0
-    menuY:f32 = 0.0
+    anchor:Anchor = Anchor {}
+    menuAt:u64 = NOTHING
+    tip:str = ""
+    tipX:f32 = 0.0
+    tipY:f32 = 0.0
+    tipId:u64 = 0
+    tipOn:bool = false
     ask:Option<Ask> = .None
     factsTitle:str = ""
     facts:str = ""
@@ -235,9 +245,9 @@ priv fn menuItems(d:Desk) -> Vec<Item> needs { Catalog } {
 
 priv fn drawMenu(d:Desk,mut v:ui.View<Msg>,k:Look) needs { Catalog } {
     let kind = at(words(d.menu),0)
-    popup(mut v,d.menuX,d.menuY,if kind == "main" { 300.0 } else if kind == "setup" { 240.0 } else { 260.0 },menuItems(d),k,if kind == "main" { 128.0 } else { 0.0 },|mut v| {
+    popup(mut v,d.anchor,menuItems(d),d.menuAt,k,if kind == "main" { 270.0 } else { 150.0 },if kind == "main" { 131.0 } else { 0.0 },|mut v| {
         if kind != "main" { return }
-        v.row("themes",ui.Box { h:.Fixed(52.0),align:.Center,justify:.Center,gap:18.0 }) { mut v =>
+        v.row("themes",ui.Box { h:.Fixed(56.0),align:.Center,justify:.Center,gap:18.0 }) { mut v =>
             for i in 0..3u64 {
                 let fill = if i == 0 { 0x808080u32 } else if i == 1 { 0xffffffu32 } else { 0x202020u32 }
                 v.row_ix(i,ui.Box { w:.Fixed(40.0),h:.Fixed(40.0),style:v.style(ui.Style { radius:20.0,clip_children:true,bg:.Some(ui.Color.from_rgb(fill,1.0)),border_w:if d.theme == i { 3.0 } else { 1.0 },border:.Some(if d.theme == i { k.accent } else { k.dim }) }) }) { mut v =>
@@ -265,7 +275,7 @@ priv fn tabs(d:Desk,mut v:ui.View<Msg>,k:Look) needs { Catalog } {
 }
 
 priv fn draw(d:Desk,mut v:ui.View<Msg>) needs { Catalog,std.sys.Fs } {
-    let k = look(dark(d),d.icons)
+    let k = look(dark(d),d.icons,d.tip)
     let size = v.vp()
     let tiny = size.w < 780.0
     let low = size.w < 1000.0
@@ -293,6 +303,7 @@ priv fn draw(d:Desk,mut v:ui.View<Msg>) needs { Catalog,std.sys.Fs } {
         }
         if d.menu != "" { drawMenu(d,mut v,k) }
         if d.ask is .Some(a) { askDialog(a,mut v,k) }
+        if d.tipOn && d.tip != "" && d.menu == "" { hintBox(mut v,d.tip,d.tipX,d.tipY,k) }
         if d.toast != "" {
             v.col("toast",ui.Box { h:.Fill,align:.Center,justify:.End,pad:ui.Insets.all(24.0),style:v.style(ui.Style { overlay:true,blocks_input:false }) }) { mut v =>
                 v.row("t",ui.Box { w:.Hug,align:.Center,pad:ui.Insets.xy(18.0,11.0),style:v.style(ui.Style { radius:20.0,bg:.Some(if k.dark { ui.Color.from_rgb(0x48484cu32,1.0) } else { ui.Color.from_rgb(0x2f2f33u32,1.0) }),fade_enter:true,fade_exit:true,enter_dy:12.0,shadow_blur:14.0,shadow_dy:3.0,shadow_alpha:0.3 }) }) { mut v => say(mut v,"m",d.toast,13.0,2,ui.Color.from_rgb(0xffffffu32,1.0)) }
@@ -308,23 +319,32 @@ priv fn main_(d:Desk,mut v:ui.View<Msg>,k:Look,size:ui.Size,tiny:bool,low:bool) 
     } else {
         let full:f32 = if d.edit { 350.0 } else { 290.0 }
         let beside = !tiny && d.sidebar && d.page == 0
-        let open = v.spring("side",if beside { full } else { 0.0 },motion.SETTLE)
+        // Whole points, or everything beside it would tremble while it moves.
+        let open = (v.spring("side",if beside { full } else { 0.0 },motion.SETTLE)+0.5).to_u64().to_f32()
         if open > 0.5 { v.stack("side",ui.Box { w:.Fixed(open),h:.Fill,style:v.style(ui.Style { bg:.Some(k.side),clip_children:true }) }) { mut v => sideList(d,mut v,full,k) } }
         v.col("body",ui.Box { h:.Fill }) { mut v =>
-            v.row("bar",ui.Box { h:.Fixed(47.0),align:.Center,gap:4.0,pad:ui.Insets.xy(7.0,0.0) }) { mut v =>
-                if d.page == 0 { push(mut v,"list","sidebar","",if tiny { d.slid } else { d.sidebar },.Plain,k,true,.Do("sidebar")) }
-                v.space()
+            // The places in the header follow from the window alone. Nothing
+            // there moves when the page or the sidebar changes.
+            let tools:f32 = 4.0*34.0+3.0*4.0
+            let middle:f32 = if d.page != 0 && d.finding { std.num.min(420.0,size.w-250.0) } else if low { 0.0 } else { 3.0*136.0+2.0*4.0 }
+            let end = size.w-7.0-tools
+            let start = std.num.max(((size.w-middle)/2.0).to_u64().to_f32(),open+49.0)
+            v.row("bar",ui.Box { h:.Fixed(47.0),align:.Center,pad:ui.Insets { left:7.0,top:0.0,right:0.0,bottom:0.0,specified:true } }) { mut v =>
+                if d.page == 0 { tool(mut v,"list","sidebar",translated("Toggle Sidebar"),if tiny { d.slid } else { d.sidebar },k,true,.Do("sidebar")) } else { v.spacer("list",.Fixed(34.0),.Fixed(1.0)) }
+                v.spacer("before",.Fixed(std.num.max(start-open-41.0,0.0)),.Fixed(1.0))
                 if d.page != 0 && d.finding {
-                    v.row("find",ui.Box { w:.Fixed(std.num.min(420.0,size.w-240.0)),h:.Fixed(34.0),align:.Center,gap:8.0,pad:ui.Insets.xy(10.0,0.0),style:v.style(ui.Style { radius:9.0,bg:.Some(k.raised),border_w:1.0,border:.Some(k.accent) }) }) { mut v =>
+                    v.row("find",ui.Box { w:.Fixed(middle),h:.Fixed(34.0),align:.Center,gap:8.0,pad:ui.Insets.xy(10.0,0.0),style:v.style(ui.Style { radius:9.0,bg:.Some(k.raised),border_w:1.0,border:.Some(k.accent) }) }) { mut v =>
                         icon(mut v,"i","search",16.0,k)
                         v.field("text",translated("Type a name or PID to search"),if d.page == 2 { d.services.search.clone() } else { d.tasks.search.clone() },ui.FieldSpec { h:.Fixed(30.0),font:.Some(type(13.5,0)),style:v.style(ui.Style { bg:.Some(ui.Color.clear()),color:.Some(k.text) }) },|move text| Msg.Search(move text))
                     }
-                } else if !low { tabs(d,mut v,k) }
-                v.space()
-                if d.page == 0 { if size.w >= 1050.0 || !d.sidebar { push(mut v,"info","facts","",d.info,.Plain,k,true,.Do("info")) } } else { push(mut v,"search","search","",d.finding,.Plain,k,true,.Do("search")) }
-                push(mut v,"pause",if d.paused { "play" } else { "pause" },"",d.paused,.Plain,k,true,.Do("pause"))
-                push(mut v,"about","info","",false,.Plain,k,true,.Do("system"))
-                push(mut v,"menu","menu","",d.menu == "main",.Plain,k,true,.Do("main-menu"))
+                } else if !low { v.row("tabs",ui.Box { w:.Fixed(middle),gap:4.0 }) { mut v => tabs(d,mut v,k) } }
+                v.spacer("after",.Fixed(std.num.max(end-start-middle,0.0)),.Fixed(1.0))
+                v.row("tools",ui.Box { w:.Fixed(tools),gap:4.0,align:.Center }) { mut v =>
+                    if d.page == 0 { tool(mut v,"first","facts",translated("Toggle Device Information"),d.info && size.w-open > 760.0,k,size.w-open > 760.0,.Do("info")) } else { tool(mut v,"first","search",translated("Search"),d.finding,k,true,.Do("search")) }
+                    tool(mut v,"pause",if d.paused { "play" } else { "pause" },translated("Pause Updates"),d.paused,k,true,.Do("pause"))
+                    tool(mut v,"about","info",translated("System Information"),false,k,true,.Do("system"))
+                    tool(mut v,"menu","menu",translated("Main Menu"),d.menu == "main",k,true,.Do("main-menu"))
+                }
             }
             let below:f32 = 47.0+(if low { 50.0 } else { 0.0 })
             v.stack("page",ui.Box { h:.Fill }) { mut v =>
@@ -379,11 +399,15 @@ priv fn arrange(mut d:Desk) needs { Catalog } {
 
 priv fn listHeight(d:Desk) -> f32 { tableHeight(if d.page == 2 { d.services } else { d.tasks },d.w,d.h-47.0-(if d.w < 1000.0 { 50.0 } else { 0.0 })) }
 
-priv fn openMenu(mut d:Desk,name:str,x:f32,y:f32) {
+priv fn openMenu(mut d:Desk,name:str,at:Anchor) {
     d.menu = name.clone()
-    d.menuX = x
-    d.menuY = y
+    d.anchor = at
+    d.menuAt = NOTHING
+    d.tip = ""
+    d.tipOn = false
 }
+
+priv fn atPoint(x:f32,y:f32) -> Anchor { Anchor { left:x,top:y,right:x,bottom:y } }
 
 // Starts an action for a row, after asking when it can do harm.
 priv fn verb(mut d:Desk,name:str) needs { Catalog } {
@@ -465,7 +489,10 @@ priv fn perform(mut d:Desk,text:str,mut cmds:ui.Cmds<Msg>) needs { Catalog,std.s
     let rest = std.text.join(w.slice(1,w.len())," ")
     let arg = number(at(w,1))
     let hadMenu = d.menu != ""
-    if first != "focus" && !(first.ends_with("menu")) { d.menu = "" }
+    d.tipOn = false
+    // Menus of switches stay open, as people often change several.
+    let stays = (d.menu == "view" && (first == "column" || first == "tree")) || (d.menu == "main" && first == "theme")
+    if first != "focus" && !(first.ends_with("menu")) && !stays { d.menu = "" }
     let height = listHeight(d)
     match first {
         "quit" => cmds.quit()
@@ -556,8 +583,8 @@ priv fn perform(mut d:Desk,text:str,mut cmds:ui.Cmds<Msg>) needs { Catalog,std.s
             notify(mut d,mut cmds,"Copied to clipboard")
         }
         "pause" => d.paused = !d.paused
-        "main-menu" => if d.menu == "main" { d.menu = "" } else { openMenu(mut d,"main",d.w-308.0,46.0) }
-        "context" => if d.page == 0 { openMenu(mut d,"device",d.w/2.0,120.0) } else { openMenu(mut d,"row",220.0,d.h/3.0) }
+        "main-menu" => if d.menu == "main" { d.menu = "" } else { openMenu(mut d,"main",Anchor { left:d.w-41.0,top:7.0,right:d.w-7.0,bottom:41.0 }) }
+        "context" => if d.page == 0 { openMenu(mut d,"device",atPoint(d.w/2.0,120.0)) } else { openMenu(mut d,"row",atPoint(220.0,d.h/3.0)) }
         "theme" => {
             d.theme = arg
             d.icons = Map.new()
@@ -752,14 +779,26 @@ priv fn react(mut d:Desk,m:Msg,mut cmds:ui.Cmds<Msg>) needs { Catalog,std.sys.Cl
             moveDevice(mut d,from,if dy < 0.0 { diff(from,steps) } else { std.num.min(from+steps,diff(d.shown.len(),1)) })
             listDevices(mut d)
         }
-        .Menu(name,x,y) => openMenu(mut d,name,x,y)
+        .Menu(name,x,y) => openMenu(mut d,name,atPoint(x,y))
+        .Drop(name,at) => openMenu(mut d,name,at)
+        .MenuOver(i) => d.menuAt = i
+        .MenuStep(back) => d.menuAt = nextItem(menuItems(d),d.menuAt,back)
+        .Tip(text,x,y) => {
+            d.tip = text.clone()
+            d.tipX = x
+            d.tipY = y
+            d.tipOn = false
+            d.tipId += 1
+            if text != "" { cmds.after(std.time.millis(500),.TipShow(d.tipId)) }
+        }
+        .TipShow(id) => if id == d.tipId { d.tipOn = true }
         .Row(i,clicks,x,y) => {
             let t = if d.page == 2 { d.services } else { d.tasks }
             if i >= t.items.len() { return }
             let r = t.items[i].clone()
             let key = rowKey(r)
             if d.page == 2 { d.services.selected = key.clone() } else { d.tasks.selected = key.clone() }
-            if clicks == 9 { if !r.section { openMenu(mut d,"row",x,y) } }
+            if clicks == 9 { if !r.section { openMenu(mut d,"row",atPoint(x,y)) } }
             else if r.section { unfold(mut d,i) }
             else if clicks == 2 { openDetails(mut d) }
         }
